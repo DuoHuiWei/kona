@@ -11,10 +11,19 @@ printf 'source_sha256='; sha256sum "${KONA_BENCH_SOURCE:-Machines/kona-mainpath-
 printf 'binary_sha256='; sha256sum "${KONA_BENCH_BINARY:-./kona-mainpath-esd-topk-dcf-bench.x}"
 if [[ -n "${KONA_DATASET_PATH:-}" ]]; then
     printf 'dataset_files_sha256_begin\n'
-    for file in Knn-meta P0-0-X-Train P0-0-Y-Train P1-0-X-Test P1-0-Y-Test; do
+    files=(Knn-meta)
+    if [[ "${KONA_TOPK_ONLY:-0}" != 1 ]]; then
+        files+=(P0-0-X-Train P0-0-Y-Train P1-0-X-Test P1-0-Y-Test)
+    fi
+    for file in "${files[@]}"; do
         sha256sum "$KONA_DATASET_PATH/$file" || printf 'dataset_fingerprint_status=FAILED\n'
     done
     printf 'dataset_files_sha256_end\n'
+fi
+if [[ -n "${KONA_PREPARED_DISTANCE_PREFIX:-}" ]]; then
+    for suffix in clear P0 P1; do
+        sha256sum "$KONA_PREPARED_DISTANCE_PREFIX-$suffix" || printf 'prepared_distance_fingerprint_status=FAILED\n'
+    done
 fi
 printf 'network_snapshot_begin\n' 
 for kind in qdisc class filter; do

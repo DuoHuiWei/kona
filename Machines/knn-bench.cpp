@@ -32,7 +32,7 @@
 #include <sys/resource.h>
 #include "Machines/kona-cong-topk.hpp"
 #include "Machines/kona-dcf-compare.hpp"
-#include "Machines/kona-cut-v3.hpp"
+#include "Machines/kona-cut-v3-selector.hpp"
 #include "Machines/kona-reduced-depth-hybrid-adapter.hpp"
 #include "Machines/kona-mask-vote.hpp"
 #include <limits>
@@ -2856,41 +2856,169 @@ int run(int argc,const char** argv) {
 
 namespace hybrid_full_engine {
 using namespace matrix_engine;
-int run(int argc,const char** argv, const string& layout_flag, const string& layout_value) {
+namespace Selector = KonaCutV3::Selector;
+
+struct Options
+{
+    string rule, latency, bandwidth;
+    bool plan_only = false;
+};
+
+void print_selection(const Selector::Scan& scan, const Selector::Selection& selection,
+        const Selector::NetworkCost& net)
+{
+    cout << setprecision(18) << "model_version=" << Selector::model_version
+         << "\nmodel_latency_ms=" << net.latency_ms << "\nmodel_bandwidth_Bms=" << net.bandwidth_Bms
+         << "\nmodel_threshold=" << net.threshold << '\n';
+    size_t record = 0;
+    for (size_t i = 0; i < scan.layouts.size(); ++i)
+    {
+        const auto& point = scan.layouts[i];
+        const bool costed = record < selection.records.size() && selection.records[record].point == i;
+        cout << "BENCH_LAYOUT point=" << i << " nominal_blocks=" << point.nominal
+             << " blocks=" << point.blocks() << " layout=" << point.compact_layout()
+             << " block_depth=" << point.block_depth << " depth=" << point.depth
+             << " depth_drop=" << (i != 0 && costed) << " costed=" << costed;
+        if (costed)
+        {
+            const auto& d = selection.records[record++];
+            const auto& c = d.cost;
+            cout << " reference=" << d.reference << " H=" << c.saved_layers
+                 << " front_comparisons=" << c.front() << " comparisons=" << c.comparisons()
+                 << " dcf=" << c.dcf << " pcr=" << c.pcr
+                 << " delta_dcf=" << c.delta_dcf << " delta_pcr=" << c.delta_pcr
+                 << " omit_compare_delta=" << c.omit_compare_delta
+                 << " Q=" << c.q << " M=" << c.m << " candidates=" << c.candidates
+                 << " matrix_backend=" << (!c.q ? "none" : c.q <= net.threshold ? "DCF" : "PCR")
+                 << " mask_backend=" << (!c.m ? "none" : c.m <= net.threshold ? "DCF" : "PCR")
+                 << " base_ms=" << c.base_ms << " wait_saved_ms=" << c.wait_saved_ms
+                 << " scs_saved_ms=" << c.scs_saved_ms << " compare_saved_ms=" << c.compare_saved_ms
+                 << " front_saved_ms=" << c.saved_ms() << " matrix_ms=" << c.matrix_ms
+                 << " mask_ms=" << c.mask_ms << " terminal_ms=" << c.matrix_ms + c.mask_ms
+                 << " predicted_ms=" << c.total_ms << " time_reduction_pct=" << 100 * d.time_reduction
+                 << " comparison_growth_pct=" << 100 * d.comparison_growth
+                 << " accepted=" << d.accepted << " reason=" << d.reason;
+        }
+        cout << " selected=" << (selection.selected == i) << '\n';
+    }
+    cout << "selected_point=" << selection.selected << '\n';
+}
+
+int run(int argc, const char** argv, const string& layout_flag, const string& layout_value,
+        const string& prepared_prefix, bool pure_topk, const Options& options)
+{
     int n,k,repeats,warmup;uint64_t seed;string mode,profile,matrix_backend;
     KonaReducedDepthHybrid::Policy policy;
     parse_argv(argc,argv,n,k,mode,profile,repeats,warmup,matrix_backend,seed,policy,true);
-    if(dataset_path.empty()||mode!="pruned-matrix-hybrid"||repeats!=1||warmup!=0||vote_labels<1)
-        throw runtime_error("hybrid full requires a dataset, pruned matrix, one trial and label domain");
+    if ((!options.plan_only && dataset_path.empty()) || mode != "pruned-matrix-hybrid" ||
+            repeats != 1 || warmup != 0 || (!pure_topk && vote_labels < 1) ||
+            (pure_topk && opt.isSet("--vote-labels")))
+        throw runtime_error("formal Hybrid requires pruned matrix and one trial; vote-labels applies only with voting");
+    const bool automatic = options.rule == "depth-cost";
+    auto number = [](const string& value) {
+        size_t end = 0;
+        const auto parsed = stold(value, &end);
+        if (end != value.size())
+            throw invalid_argument("invalid model number: " + value);
+        return parsed;
+    };
+    Selector::NetworkCost net{};
+    if (automatic)
+    {
+        if (policy.comparator_override != KonaReducedDepthHybrid::Backend::AUTO ||
+                policy.matrix_backend_override != KonaReducedDepthHybrid::Backend::AUTO)
+            throw invalid_argument("depth-cost requires the shared threshold backend policy");
+        net = {number(options.latency), number(options.bandwidth), policy.threshold_for(profile)};
+        net.validate();
+    }
     const auto setup0=chrono::steady_clock::now();
-    const auto data=ConstantPP::load_constantpp_dataset(dataset_path);
-    n=data.database.size();clear_input=make_plaintext_items(n,k,seed);
-    for(const auto& item:clear_input)if(item.label>=uint64_t(vote_labels))throw runtime_error("label domain mismatch");
+    const bool cached=!prepared_prefix.empty();
+    Selector::Scan scan;
+    Selector::Selection selection;
+    double depth_scan_ms = 0, cost_estimation_ms = 0;
+    auto choose_layout = [&] {
+        const auto start = chrono::steady_clock::now();
+        scan = Selector::scan_depth_drops(n, k);
+        const auto scanned = chrono::steady_clock::now();
+        selection = Selector::select_candidates(scan, k, net);
+        depth_scan_ms = chrono::duration<double, milli>(scanned - start).count();
+        cost_estimation_ms = chrono::duration<double, milli>(chrono::steady_clock::now() - scanned).count();
+        return scan.layouts[selection.selected].layout();
+    };
+    if (options.plan_only)
+    {
+        const auto layout = choose_layout();
+        print_selection(scan, selection, net);
+        cout << "actual_layout=" << KonaCutV3::layout_string(layout) << "\nplan_only=1\ndepth_scan_ms="
+             << depth_scan_ms << "\ncost_estimation_ms=" << cost_estimation_ms
+             << "\ntest_status=COMPLETED" << endl;
+        return 0;
+    }
+    ConstantPP::ConstantPPDataset data;
+    vector<KonaReducedDepthCongTopK::SharePair<64>> cached_distances;
+    if(cached) {
+        int queries=0;
+        ifstream metadata(dataset_path+"/Knn-meta");
+        if(!(metadata>>data.num_features>>n>>queries)||queries!=1||k<1||k>n)
+            throw runtime_error("invalid prepared distance metadata");
+        ifstream clear_file(prepared_prefix+"-clear");
+        ifstream share_file(prepared_prefix+"-P"+to_string(playerno));
+        for(int i=0;i<n;++i) {
+            uint64_t value,label,value_share,label_share;
+            if(!(clear_file>>value>>label)||!(share_file>>value_share>>label_share)||
+                    value>=(uint64_t(1)<<63))
+                throw runtime_error("invalid prepared distance input");
+            clear_input.push_back({value,label});
+            cached_distances.push_back({ring(value_share),ring(label_share)});
+        }
+        string extra;
+        if(clear_file>>extra||share_file>>extra)
+            throw runtime_error("extra prepared distance input");
+    } else {
+        data=ConstantPP::load_constantpp_dataset(dataset_path);
+        n=data.database.size();clear_input=make_plaintext_items(n,k,seed);
+    }
+    if (!pure_topk)
+        for (const auto& item : clear_input)
+            if (item.label >= uint64_t(vote_labels))
+                throw runtime_error("label domain mismatch");
+    const auto selected_layout = automatic ? choose_layout() : vector<int>{};
     const auto plan_start=chrono::steady_clock::now();
-    const auto plan = layout_flag.empty() ?
-        KonaCutV3::prepare(KonaReducedDepthCongTopK::build_reduced_depth_cong_plan(n,k,false)) :
+    const auto plan = automatic ? KonaCutV3::prepare(n, k, selected_layout) :
+        layout_flag.empty() ?
+        (n == 1 && pure_topk ? KonaCutV3::prepare(n, k, {n}) :
+         KonaCutV3::prepare(KonaReducedDepthCongTopK::build_reduced_depth_cong_plan(n,k,false))) :
         KonaCutV3::prepare(n,k,layout_flag=="--blocks" ?
             KonaCutV3::blocks_layout(n,KonaCutV3::positive(layout_value)) :
             KonaCutV3::explicit_layout(layout_value));
     const auto plan_ms=chrono::duration<double,milli>(chrono::steady_clock::now()-plan_start).count();
+    if (automatic)
+    {
+        const auto selected = find_if(selection.records.begin(), selection.records.end(),
+                [&](const auto& d) { return d.point == selection.selected; });
+        Selector::verify_plan(plan, scan.layouts[selection.selected], k, selected->cost, net);
+    }
     const auto& prepared=plan.blocks;
     const auto& terminal=plan.terminal;
     unique_ptr<RealTwoPartyPlayer> connection(start_networking());auto* player=connection.get();
     KonaDcfCompare::Compare64<64> dcf(player,playerno);
     // Original online KONA distance; prepare the existing zero-auxiliary inputs locally.
+    unique_ptr<kona_native::KNN_party_optimized> distance_party;
+    if(!cached) {
     kona_native::playerno=playerno;kona_native::player=player;
-    kona_native::KNN_party_optimized distance_party(playerno);
-    distance_party.m_player=player;distance_party.num_train_data=n;
-    distance_party.num_features=data.num_features;distance_party.num_test_data=1;
-    distance_party.m_ESD_vec.resize(n);
+    distance_party.reset(new kona_native::KNN_party_optimized(playerno));
+    distance_party->m_player=player;distance_party->num_train_data=n;
+    distance_party->num_features=data.num_features;distance_party->num_test_data=1;
+    distance_party->m_ESD_vec.resize(n);
     if(playerno==0){
         for(int i=0;i<n;++i){auto* sample=new kona_native::Sample(data.num_features);
             sample->label=data.labels[i];for(size_t j=0;j<data.num_features;++j)sample->features[j]=data.database[i][j];
-            distance_party.m_sample.push_back(sample);}
+            distance_party->m_sample.push_back(sample);}
     }else{auto* sample=new kona_native::Sample(data.num_features);sample->label=data.query_label;
         for(size_t j=0;j<data.num_features;++j)sample->features[j]=data.query[j];
-        distance_party.m_test.push_back(sample);}
-    distance_party.fake_load_triples();kona_engine::prepare_local_aby2_inputs(distance_party,data);
+        distance_party->m_test.push_back(sample);}
+    distance_party->fake_load_triples();kona_engine::prepare_local_aby2_inputs(*distance_party,data);
+    }
     using hybrid_shared_engine::SharedMetric;using hybrid_shared_engine::measure_shared;
     using hybrid_shared_engine::print_shared_phase;
     KonaReducedDepthCongTopK::Output<64> output;Z2<64> winner;
@@ -2920,13 +3048,15 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
     };
     sync_outside_timer(player);
     const auto c0=player->total_comm();const auto t0=chrono::steady_clock::now();
-    dist=measure_shared(player,dcf,[&]{distance_party.compute_ESD_for_one_query(0);});
+    if(!cached)
+        dist=measure_shared(player,dcf,[&]{distance_party->compute_ESD_for_one_query(0);});
     topk=measure_shared(player,dcf,[&]{
-        output=KonaCutV3::execute(distance_party.m_ESD_vec,plan,profile,policy,dcf,player,
+        output=KonaCutV3::execute(cached?cached_distances:distance_party->m_ESD_vec,plan,profile,policy,dcf,player,
                 record_parent,record_batch,record_local);
     });
     KonaMaskVote::DcfVoteStats vote_shape;
-    vote=measure_shared(player,dcf,[&]{winner=KonaMaskVote::vote_dcf_optimized<64>(output.candidates,output.mask,vote_labels,player,dcf,output.mask.empty(),&vote_shape,k);});
+    if (!pure_topk)
+        vote=measure_shared(player,dcf,[&]{winner=KonaMaskVote::vote_dcf_optimized<64>(output.candidates,output.mask,vote_labels,player,dcf,output.mask.empty(),&vote_shape,k);});
     const auto t1=chrono::steady_clock::now();const auto c1=player->total_comm();
     // All detailed accounting is deferred until the independent full end.
     using Backend=KonaReducedDepthHybrid::Backend;
@@ -2967,8 +3097,12 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
     topk_other=remainder(topk,hybrid_shared_engine::add_metric(block,tail));
     const auto block_other=remainder(block,block_steps);
     const auto terminal_other=remainder(tail,tail_steps);
-    const uint64_t vote_logical=vote_shape.logical_rounds();
-    vote.comparators=vote_shape.comparators();vote.dcf=vote.comparators;
+    const uint64_t vote_logical=pure_topk ? 0 : vote_shape.logical_rounds();
+    if (!pure_topk)
+    {
+        vote.comparators=vote_shape.comparators();
+        vote.dcf=vote.comparators;
+    }
     SharedMetric total;total.comm=phase_delta(t0,t1,c0,c1);
     total.dcf_calls=dist.dcf_calls+topk.dcf_calls+vote.dcf_calls;
     total.dcf_ms=dist.dcf_ms+topk.dcf_ms+vote.dcf_ms;
@@ -2977,8 +3111,15 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
     const auto opened=reveal_pairs(output.candidates,player);vector<RevealedPair> chosen;
     bool valid=true;
     if(output.mask.empty())chosen=opened;
-    else{const auto clear_mask=reveal_values(output.mask,player);for(size_t i=0;i<opened.size();++i){
-        if(clear_mask[i]==1)chosen.push_back(opened[i]);else if(clear_mask[i]!=0)valid=false;}}
+    else
+    {
+        const auto clear_mask = reveal_values(output.mask, player);
+        valid = clear_mask.size() == opened.size();
+        for (size_t i = 0; i < min(clear_mask.size(), opened.size()); ++i)
+            if (clear_mask[i] == 1) chosen.push_back(opened[i]);
+            else if (clear_mask[i] != 0) valid = false;
+    }
+    valid &= output.mask.empty() == terminal.direct;
     size_t offset=0;
     for(const auto& source:prepared.plan.blocks) {
         for(int i=1;i<source.keep;++i)
@@ -2986,10 +3127,34 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
         offset+=source.keep;
     }
     valid=valid&&offset==opened.size()&&validate_selected_multiset(chosen,n,k,seed);
-    vector<size_t> counts(vote_labels,0);
-    for(const auto& item:chosen)if(item.label<counts.size())++counts[item.label];else valid=false;
-    const auto opened_winner=reveal_values({winner},player)[0];
-    valid=valid&&opened_winner==uint64_t(distance(counts.begin(),max_element(counts.begin(),counts.end())));
+    if (!pure_topk)
+    {
+        vector<size_t> counts(vote_labels,0);
+        for(const auto& item:chosen)if(item.label<counts.size())++counts[item.label];else valid=false;
+        const auto opened_winner=reveal_values({winner},player)[0];
+        valid=valid&&opened_winner==uint64_t(distance(counts.begin(),max_element(counts.begin(),counts.end())));
+    }
+    else
+    {
+        // Check every candidate against its own input block, allowing labels
+        // to vary at equal distances as long as the returned pairs are real.
+        auto by_pair = [](const RevealedPair& a, const RevealedPair& b) {
+            return tie(a.value, a.label) < tie(b.value, b.label);
+        };
+        size_t start = 0;
+        for (const auto& source : prepared.plan.blocks)
+        {
+            vector<RevealedPair> local(clear_input.begin() + source.real_begin,
+                    clear_input.begin() + source.real_begin + source.real_size);
+            vector<RevealedPair> actual(opened.begin() + start, opened.begin() + start + source.keep);
+            sort(local.begin(), local.end(), by_pair);
+            sort(actual.begin(), actual.end(), by_pair);
+            valid &= includes(local.begin(), local.end(), actual.begin(), actual.end(), by_pair);
+            for (int i = 0; i < source.keep; ++i)
+                valid &= local[i].value == actual[i].value;
+            start += source.keep;
+        }
+    }
     auto local_only=[](const SharedMetric& metric) {
         return metric.comm.sent_bytes==0&&metric.comm.transport_events==0&&
             metric.dcf_calls==0&&metric.comm.total_seconds>=0;
@@ -2999,17 +3164,22 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
         local_only(sub.at("candidate_collect"))&&local_only(sub.at("rank_local"))&&
         local_only(sub.at("rank_mask_prepare"))&&
         topk.comparators==prepared.plan.block_comparators+terminal.comparators&&
-        vote.dcf_calls==2*vote_shape.comparators()&&
+        (pure_topk || (vote.dcf_calls==2*vote_shape.comparators()&&
         vote.comm.sent_bytes==8*vote_shape.comparators()+16*vote_shape.mul_items&&
-        vote.comm.transport_actions==vote_shape.exchanges();
+        vote.comm.transport_actions==vote_shape.exchanges()));
+    if (automatic)
+        print_selection(scan, selection, net);
     vector<int> sizes,keeps;
     for(const auto& source:prepared.plan.blocks){
         sizes.push_back(source.real_size);keeps.push_back(source.keep);
     }
     cout<<fixed<<setprecision(9)<<"party="<<playerno<<"\nbackend=pruned-matrix-hybrid\ntrain_count="<<n
         <<"\nfeatures="<<data.num_features<<"\nquery_count=1\nk="<<k<<"\nnetwork_env="<<profile
-        <<"\nmeasurement_mode=measured_full_knn\nsetup_ms="<<chrono::duration<double,milli>(t0-setup0).count()
-        <<"\nvote_backend=DCF_OPTIMIZED\nvote_mul_items="<<vote_shape.mul_items
+        <<"\nmeasurement_mode="<<(pure_topk ? "measured_topk_from_prepared_distance_shares" :
+            cached ? "measured_topk_vote_from_prepared_distance_shares" : "measured_full_knn")
+        <<"\ndistance_execution_count="<<(cached?0:1)
+        <<"\nprepared_distance_prefix="<<prepared_prefix<<"\nsetup_ms="<<chrono::duration<double,milli>(t0-setup0).count()
+        <<"\nvote_backend="<<(pure_topk?"NOT_APPLICABLE":"DCF_OPTIMIZED")<<"\nvote_mul_items="<<vote_shape.mul_items
         <<"\nvote_public_all_selected="<<vote_shape.public_all_selected<<"\nvote_direct_label="<<vote_shape.direct_label
         <<"\nouter_partition_cancelled="<<prepared.plan.outer_partition_cancelled
         <<"\nblock_count="<<prepared.plan.blocks.size()<<"\ncandidate_lmax="<<prepared.plan.lmax
@@ -3018,21 +3188,29 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
         <<"\ncomparator_override="<<comparator_name<<"\nmatrix_backend_override="<<matrix_backend
         <<"\neffective_threshold="<<policy.threshold_for(profile)
         <<"\ninput_preparation=local-zero-auxiliary-aby2-inputs"
-        <<"\npartition_rule="<<(layout_flag.empty()?"original-formula-and-4k-gt-Lmax-cutoff":"manual-cut-v3")
+        <<"\npartition_rule="<<(automatic ? "depth-cost" :
+                layout_flag.empty() ? "original-formula-and-4k-gt-Lmax-cutoff" : "manual-cut-v3")
         <<"\nactual_layout="<<KonaCutV3::layout_string(sizes)
         <<"\nblock_keeps="<<KonaCutV3::layout_string(keeps)
-        <<"\nmatrix_comparators="<<terminal.matrix_comparators<<"\nplan_ms="<<plan_ms
-        <<"\nonline_ms="<<total.comm.total_seconds*1000
+        <<"\nmatrix_comparators="<<terminal.matrix_comparators
+        <<"\nrank_mask_comparators="<<terminal.mask_comparators<<"\ncomparators="<<topk.comparators
+        <<"\nplan_ms="<<plan_ms<<"\nexecution_plan_ms="<<plan_ms
+        <<"\ndepth_scan_ms="<<depth_scan_ms<<"\ncost_estimation_ms="<<cost_estimation_ms
+        <<"\nonline_ms="<<(pure_topk?topk.comm.total_seconds:total.comm.total_seconds)*1000
         <<"\ntopk_online_ms="<<topk.comm.total_seconds*1000
         <<"\nnetwork_structural_depth="<<prepared.plan.block_depth+terminal.depth<<'\n';
-    print_shared_phase("distance",k,dist,false,0);
+    if (!pure_topk)
+        print_shared_phase("distance",k,dist,false,0,!cached);
     print_shared_phase("block_cong",k,block,false,block.logical);
     print_shared_phase("terminal",k,tail,false,tail.logical);
     print_shared_phase("topk_other",k,topk_other,false,0);
     print_shared_phase("topk",k,topk,false,topk.logical);
-    print_shared_phase("vote",k,vote,false,vote_logical);
-    print_shared_phase("online_other",k,other,false,0);
-    print_shared_phase("knn_online",k,total,false,topk.logical+vote_logical);
+    if (!pure_topk)
+    {
+        print_shared_phase("vote",k,vote,false,vote_logical);
+        print_shared_phase("online_other",k,other,false,0);
+        print_shared_phase(cached?"topk_vote_online":"knn_online",k,total,false,topk.logical+vote_logical);
+    }
     print_shared_phase("block_cong_other",k,block_other,false);
     print_shared_phase("terminal_other",k,terminal_other,false);
     for(const auto& name:substeps) {
@@ -3047,10 +3225,14 @@ int run(int argc,const char** argv, const string& layout_flag, const string& lay
             <<" online_ms="<<batch.metric.comm.total_seconds*1000<<" sent_bytes="<<batch.metric.comm.sent_bytes
             <<" theoretical_rounds="<<batch.metric.logical
             <<" exchange_rounds="<<batch.metric.comm.transport_actions<<'\n';
-    cout<<"full_knn_measured=1\noutput_scope=winning_label_secret_share\naccounting_check="<<(accounting?"PASS":"FAIL")
+    cout<<"full_knn_measured="<<(!cached)<<"\npost_distance_measured="<<cached
+        <<"\noutput_scope="<<(pure_topk ? terminal.output_scope : "winning_label_secret_share")
+        <<"\naccounting_check="<<(accounting?"PASS":"FAIL")
         <<"\ncorrectness="<<(valid?"PASS":"FAIL")<<"\ntest_status="<<(valid&&accounting?"COMPLETED":"FAILED")<<endl;
-    for(auto* sample:distance_party.m_sample)delete sample;
-    for(auto* sample:distance_party.m_test)delete sample;
+    if(distance_party) {
+        for(auto* sample:distance_party->m_sample)delete sample;
+        for(auto* sample:distance_party->m_test)delete sample;
+    }
     return valid&&accounting?0:1;
 }
 }
@@ -3211,13 +3393,36 @@ int run(int argc,const char** argv) {
 using namespace std;
 int main(int argc,char** argv) {
     try{
-        string scheme,scope="full",dataset,layout_flag,layout_value;vector<string> args;
+        string scheme,scope="full",dataset,layout_flag,layout_value,prepared_prefix;vector<string> args;
+        hybrid_full_engine::Options partition;
         for(int i=1;i<argc;++i){string a=argv[i];
             if(a=="--help"||a=="-?"){
                 cout<<"knn-bench.x --scheme constantpp|secknn|kona|hybrid|shao --scope full|distance|checkpoints|shared|pre-vote|topk|terminal|vote [options]\n"
                     <<"Hybrid/Kona batched-dcf: --chunking off|on (default off)\nCommon: -p 0|1 -pn PORT --dataset PATH --k K --ks 1,2,3,5,20,100 --network-profile lan|wan\n"
-                    <<"Hybrid/full also supports --network-profile super-dc|mid-lan|mid-wan.\n"
+                    <<"Formal Hybrid also supports --network-profile super-dc|mid-lan|mid-wan.\n"
+                    <<"Hybrid/topk with --prepared-distances PREFIX measures Top-k only.\n"
+                    <<"--partition-rule legacy|depth-cost, --model-latency-ms MS --model-bandwidth-Bms BYTES_PER_MS, --plan-only.\n"
                     <<"full measures real continuous distance+Top-k+vote; checkpoints/shared retain explicit staged/composed semantics.\n";return 0;}
+            if (a == "--partition-rule" || a == "--model-latency-ms" || a == "--model-bandwidth-Bms")
+            {
+                string& value = a == "--partition-rule" ? partition.rule :
+                        a == "--model-latency-ms" ? partition.latency : partition.bandwidth;
+                if (!value.empty() || ++i >= argc || !argv[i][0])
+                    throw runtime_error("supply one value for " + a);
+                value = argv[i];
+                continue;
+            }
+            if (a == "--plan-only")
+            {
+                if (partition.plan_only) throw runtime_error("duplicate --plan-only");
+                partition.plan_only = true;
+                continue;
+            }
+            if(a=="--prepared-distances") {
+                if(!prepared_prefix.empty()||i+1>=argc)
+                    throw runtime_error("supply one prepared distance prefix");
+                prepared_prefix=argv[++i];continue;
+            }
             if(a=="--blocks"||a=="--block-sizes") {
                 if(!layout_flag.empty()||i+1>=argc)
                     throw runtime_error("supply at most one complete layout option");
@@ -3230,8 +3435,21 @@ int main(int argc,char** argv) {
             }else{args.push_back(a=="--k"?"-k":a);}
         }
         if(scheme.empty())throw runtime_error("--scheme is required; use --help");
-        if(!layout_flag.empty()&&(scheme!="hybrid"||scope!="full"))
-            throw runtime_error("layout options require hybrid/full");
+        const bool pure_topk = scheme == "hybrid" && scope == "topk" &&
+                (!prepared_prefix.empty() || partition.plan_only);
+        const bool formal_hybrid = scheme == "hybrid" &&
+                (scope == "full" || scope == "topk-vote" || pure_topk);
+        const bool automatic = partition.rule == "depth-cost";
+        if (!partition.rule.empty() && (!formal_hybrid || !layout_flag.empty() ||
+                (partition.rule != "legacy" && !automatic)))
+            throw runtime_error("partition-rule requires formal Hybrid, legacy or depth-cost, and no manual layout");
+        if ((!layout_flag.empty() && !formal_hybrid) ||
+                (!prepared_prefix.empty() && (!formal_hybrid || scope == "full" || partition.plan_only)) ||
+                (scheme == "hybrid" && scope == "topk-vote" && prepared_prefix.empty()))
+            throw runtime_error("layout requires formal Hybrid; prepared distances require hybrid/topk or hybrid/topk-vote");
+        if (automatic != !partition.latency.empty() || automatic != !partition.bandwidth.empty() ||
+                (partition.plan_only && (!pure_topk || !automatic)))
+            throw runtime_error("depth-cost requires both model parameters; plan-only requires hybrid/topk with depth-cost");
         // Applicability is validated once, before dispatch/networking. Merely
         // recognizing a flag in a downstream parser does not make it meaningful.
         for(const auto& flag:args){
@@ -3267,6 +3485,8 @@ int main(int argc,char** argv) {
             chunking=args[i+1]=="on";
             args.erase(args.begin()+i,args.begin()+i+2);
         }
+        if (automatic && chunking)
+            throw runtime_error("depth-cost requires chunking off");
         KonaBenchConfig::ScopedChunking chunk_scope(chunking);
         cout<<"chunking="<<(chunking?"on":"off")
             <<"\nchunk_policy="<<(chunking?"bounded":"whole-logical-batch")
@@ -3274,6 +3494,8 @@ int main(int argc,char** argv) {
             <<"\neffective_mul_chunk_limit="<<KonaBenchConfig::mul_chunk()<<'\n';
         int party=-1;for(size_t i=0;i+1<args.size();++i)if(args[i]=="-p"||args[i]=="--player")party=stoi(args[i+1]);
         if(party<0&&!args.empty()&&(args[0]=="0"||args[0]=="1"))party=stoi(args[0]);
+        if (partition.plan_only && party != 0)
+            throw runtime_error("plan-only uses party 0");
         KonaBenchAffinity::bind_fixed_cpu(party);
         cout<<"benchmark_scheme="<<scheme<<"\nbenchmark_scope="<<scope<<'\n';
         const auto backend_arg=find(args.begin(),args.end(),"--kona-backend");
@@ -3299,10 +3521,10 @@ int main(int argc,char** argv) {
             }else if(scheme=="shao"){
                 args.push_back("--scope");args.push_back(scope);
             }else if(scheme=="hybrid"){
-                if(scope!="shared"&&scope!="full"&&scope!="topk"&&scope!="terminal"&&scope!="vote")throw runtime_error("hybrid scope must be full/shared/topk/terminal/vote");
+                if(scope!="shared"&&scope!="full"&&scope!="topk-vote"&&scope!="topk"&&scope!="terminal"&&scope!="vote")throw runtime_error("hybrid scope must be full/shared/topk/terminal/vote");
                 auto has=[&](const string& a,const string& b){return find(args.begin(),args.end(),a)!=args.end()||find(args.begin(),args.end(),b)!=args.end();};
                 if(!has("-m","--mode")){args.push_back("-m");args.push_back("pruned");}
-                if((scope=="full"||scope=="shared"||scope=="vote")&&!has("--vote-labels","--vote-labels")){args.push_back("--vote-labels");args.push_back("2");}
+                if((scope=="full"||scope=="topk-vote"||scope=="shared"||scope=="vote")&&!has("--vote-labels","--vote-labels")){args.push_back("--vote-labels");args.push_back("2");}
                 args.push_back("--scope");args.push_back(scope=="terminal"?"terminal":"topk");
             }else throw runtime_error("unknown scheme "+scheme);
         }
@@ -3313,7 +3535,9 @@ int main(int argc,char** argv) {
         if(scheme=="shao")return shao_engine::run(native.size(),native.data());
         if(scope=="vote")return hybrid_vote_engine::run(native.size(),native.data());
         if(scope=="shared")return hybrid_shared_engine::run(native.size(),native.data());
-        if(scope=="full")return hybrid_full_engine::run(native.size(),native.data(),layout_flag,layout_value);
+        if (formal_hybrid)
+            return hybrid_full_engine::run(native.size(), native.data(), layout_flag, layout_value,
+                    prepared_prefix, pure_topk, partition);
         return matrix_engine::run(native.size(),native.data());
     }catch(const exception& e){cerr<<"test_status=FAILED\nerror="<<e.what()<<endl;return 1;}
 }

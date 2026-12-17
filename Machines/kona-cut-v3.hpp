@@ -101,6 +101,31 @@ inline Plan prepare(int n, int k, const vector<int>& layout)
     plan.matrix.output_k = k;
     return prepare(std::move(plan));
 }
+// Execute the original PCM terminal on an already ordered candidate snapshot.
+// The caller chooses the surrounding timing window.
+template<class Batch, class Local>
+Output<64> execute_candidates(vector<SharePair<64>> candidates, const Plan& plan,
+        const string& profile, const Policy& policy, KonaDcfCompare::Compare64<64>& dcf,
+        RealTwoPartyPlayer* player, Batch batch, Local local)
+{
+    const char* name = nullptr;
+    size_t width = 0, index = 0;
+    auto observe_terminal = [&](const char* step, size_t layer, size_t count, auto operation) {
+        name = std::string_view(step) == "rank_mask" ? "rank_mask" : "matrix_compare";
+        width = count;
+        index = layer;
+        operation();
+    };
+    auto compare = [&](auto operation) {
+        auto backend = std::string_view(name) == "rank_mask" ?
+                policy.choose(width, profile) : policy.choose_matrix(width, profile);
+        batch(name, index, width, backend, [&] { operation(); });
+        return backend;
+    };
+    return execute_terminal<64>(std::move(candidates), plan.terminal,
+            plan.blocks.plan.k, profile, policy, dcf, player, observe_terminal, compare, local);
+}
+
 // The caller owns outer timers. These hooks wrap the same protocol calls for
 // either layout, with no logging, synchronization or result opening here.
 template<class Phase, class Batch, class Local>
@@ -139,22 +164,8 @@ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
             candidates = collect_block_candidates<64>(work, plan.blocks.plan,
                     plan.blocks.block_offsets);
         });
-        const char* name = nullptr;
-        size_t width = 0, index = 0;
-        auto observe_terminal = [&](const char* step, size_t layer, size_t count, auto operation) {
-            name = std::string_view(step) == "rank_mask" ? "rank_mask" : "matrix_compare";
-            width = count;
-            index = layer;
-            operation();
-        };
-        auto compare = [&](auto operation) {
-            auto backend = std::string_view(name) == "rank_mask" ?
-                    policy.choose(width, profile) : policy.choose_matrix(width, profile);
-            batch(name, index, width, backend, [&] { operation(); });
-            return backend;
-        };
-        output = execute_terminal<64>(std::move(candidates), plan.terminal,
-                plan.blocks.plan.k, profile, policy, dcf, player, observe_terminal, compare, local);
+        output = execute_candidates(std::move(candidates), plan, profile, policy,
+                dcf, player, batch, local);
     });
     return output;
 }

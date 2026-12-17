@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
@@ -48,12 +49,12 @@ inline std::vector<int> interleave(
 
 inline int chunk_size(int n, int k)
 {
-    int power_of_two = 1;
+    int64_t power_of_two = 1;
     while (power_of_two < k)
         power_of_two <<= 1;
 
     if (n <= power_of_two)
-        return (n + 1) / 2;
+        return n / 2 + n % 2;
 
     return power_of_two * ((n + 2 * power_of_two - 1) / (2 * power_of_two));
 }

@@ -249,7 +249,8 @@ def stop_monitor(monitor):
 def write_csv(path,rows):
     if rows:
         with path.open('w',newline='') as f:
-            w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
+            w=csv.DictWriter(f,fieldnames=list(dict.fromkeys(key for row in rows for key in row)))
+            w.writeheader();w.writerows(rows)
 
 def source_hashes():
     names=['Machines/kona-bench-config.hpp','Machines/knn-bench.cpp','Scripts/run-knn-experiment.py','Makefile',
@@ -258,7 +259,7 @@ def source_hashes():
         'Scripts/codex-container-build.sh','Scripts/container-network.sh','Scripts/kona-bench-log.sh','Scripts/kona_network_validation.py',
         'Scripts/measure-container-profile-throughput.py',
         'Machines/kona-bench-affinity.hpp','Machines/secknn.cpp','Machines/kona-upstream.cpp',
-        'Machines/kona-cong-topk.hpp','Machines/kona-reduced-depth-cong-topk.hpp','Machines/kona-cut-v3.hpp',
+        'Machines/kona-cong-topk.hpp','Machines/kona-reduced-depth-cong-topk.hpp','Machines/kona-cut-v3.hpp','Machines/kona-cut-v3-selector.hpp',
         'Machines/kona-reduced-depth-hybrid-adapter.hpp','Machines/kona-mask-vote.hpp',
         'Machines/kona-pcr-compare.hpp','Machines/kona-dcf-compare.hpp',
         'Machines/kona-share-conversion.hpp','Machines/kona-cong-kona-adapter.hpp',
@@ -282,7 +283,7 @@ def schedule(a):
                 for k in a.ks:
                     for profile in a.profiles:
                         for case in cases:
-                            add(case['part'],'full',k,profile,trial,[])
+                            add(case['part'],a.scope,k,profile,trial,[])
                             jobs[-1].update(spec,**case)
                             jobs[-1]['job']=spec['dataset_name']+'-'+jobs[-1]['job']
         return jobs
@@ -321,7 +322,7 @@ def schedule(a):
             for k in order:
                 for profile in a.profiles:add('vote','vote',k,profile,trial,order)
         return jobs
-    if a.scope=='topk-vote':
+    if a.scope=='topk-vote' and a.scheme!='hybrid':
         # Shao missing points or native SecKNN shared tail: no distance here.
         for trial in range(1,a.repeats+1):
             offset=(trial-1)%len(a.ks);order=a.ks[offset:]+a.ks[:offset]
@@ -333,11 +334,11 @@ def schedule(a):
             for k in a.ks:
                 for profile in a.profiles:add('topk','topk',k,profile,trial,[])
         return jobs
-    if a.scope=='full':
+    if a.scope=='full' or (a.scope=='topk-vote' and a.scheme=='hybrid'):
         for trial in range(1,a.repeats+1):
             offset=(trial-1)%len(a.ks);order=a.ks[offset:]+a.ks[:offset]
             for k in order:
-                for profile in a.profiles:add('full','full',k,profile,trial,order)
+                for profile in a.profiles:add(a.scope,a.scope,k,profile,trial,order)
     if a.scope=='distance' or (a.scope=='experiment' and a.scheme!='constantpp'):
         for trial in range(1,a.repeats+1):
             for profile in a.profiles:add('distance','distance',min(5,a.n),profile,trial,[])
@@ -352,6 +353,12 @@ def schedule(a):
                 for profile in a.profiles:add(scope,scope,max(a.ks),profile,trial,order)
     return jobs
 
+def model_parameters(contract):
+    rate=re.fullmatch(r'([0-9.]+)([kmg]?)bit',contract['rate_per_direction'])
+    delay=re.fullmatch(r'([0-9.]+)(us|ms|s)',contract['one_way_delay'])
+    return dict(bandwidth_Bms=float(rate[1])*{'':1,'k':1e3,'m':1e6,'g':1e9}[rate[2]]/8000,
+                latency_ms=float(delay[1])*{'us':.001,'ms':1,'s':1000}[delay[2]])
+
 def command_arguments(a,item):
     policy='lan' if item['network_profile']=='native' else item['network_profile']
     args=['--scheme',item['bench_scheme'],'--scope',item['scope'],'--dataset',a.dataset,
@@ -365,7 +372,15 @@ def command_arguments(a,item):
     if item['bench_scheme']=='constantpp':args += ['--secmax-mode',a.secmax_mode]
     if item['bench_scheme']=='shao':args += ['--vote-labels',str(a.label_domain)]
     if item['bench_scheme']=='hybrid':
-        args += ['--chunking',a.chunking or MATRIX_CHUNKING_DEFAULT,'-n',str(a.n),'-m','pruned','-r','1','--warmup','0','--vote-labels',str(a.label_domain)]
+        args += ['--chunking',a.chunking or MATRIX_CHUNKING_DEFAULT,'-n',str(a.n),'-m','pruned','-r','1','--warmup','0']
+        if item['scope']!='topk':args += ['--vote-labels',str(a.label_domain)]
+        if a.prepared_distances:args += ['--prepared-distances',a.dataset+'/Prepared-distance']
+        if item.get('partition_rule'):args += ['--partition-rule',item['partition_rule']]
+        if item.get('model'):
+            model=item['model']
+            args += ['--model-latency-ms',str(model['latency_ms']),
+                     '--model-bandwidth-Bms',str(model['bandwidth_Bms'])]
+        if a.plan_only:args += ['--plan-only']
         if item['scope']!='vote':
             args += ['--comparator',a.comparator,'--matrix-backend',a.matrix_backend]
         if item.get('layout_flag'):args += [item['layout_flag'],item['layout_value']]
@@ -391,6 +406,44 @@ def parse(path,item):
 BLOCK_STEPS=('block_compare','scs','block_cong_other')
 TERMINAL_STEPS=('candidate_collect','matrix_compare','rank_local','rank_mask_prepare','rank_mask','terminal_other')
 
+def layout_records(path):
+    return [dict(field.split('=',1) for field in line.split()[1:])
+            for line in path.read_text().splitlines() if line.startswith('BENCH_LAYOUT ')]
+
+def validate_selection(meta,records,item):
+    model=item['model']
+    if (meta.get('model_version')!='cut-v3-topk-nonnegative-v1' or
+            float(meta['model_latency_ms'])!=model['latency_ms'] or
+            float(meta['model_bandwidth_Bms'])!=model['bandwidth_Bms'] or
+            int(meta['model_threshold'])!=model['threshold']):
+        raise RuntimeError('Model configuration mismatch')
+    selected=[r for r in records if r['selected']=='1']
+    if len(selected)!=1 or selected[0]['point']!=meta['selected_point']:
+        raise RuntimeError('Expected one selected layout')
+    actual=selected[0]['layout'].split('+')
+    full,length=map(int,actual[0].split('x'))
+    layout=','.join([str(length)]*full+actual[1:])
+    if layout!=meta['actual_layout'] or sum(map(int,layout.split(',')))!=item['N']:
+        raise RuntimeError('Selection differs from the executed layout')
+    if sum(r['depth_drop']=='1' for r in records)>3:
+        raise RuntimeError('More than three descending candidates')
+
+def selection_rows(item,meta,records):
+    return [dict(job=item['job'],dataset=item['dataset'],network_profile=item['network_profile'],
+                 k=item['k'],N=item['N'],trial=item['trial'],model_version=meta['model_version'],
+                 model_latency_ms=meta['model_latency_ms'],model_bandwidth_Bms=meta['model_bandwidth_Bms'],
+                 model_threshold=meta['model_threshold'],actual_layout=meta['actual_layout'],
+                 depth_scan_ms=meta['depth_scan_ms'],cost_estimation_ms=meta['cost_estimation_ms'],
+                 execution_plan_ms=meta.get('execution_plan_ms',''),**record) for record in records]
+
+def optional_dcf_ms(phase):
+    value=phase.get('dcf_evaluate_ms')
+    if value is None:return None
+    number=float(value)
+    if not math.isfinite(number) or number<0:
+        raise RuntimeError('Invalid DCF evaluation time')
+    return number
+
 def exact_layout(item):
     n=item['N']
     if item.get('layout_flag')=='--blocks':
@@ -409,14 +462,18 @@ def exact_layout(item):
 
 def expected(a,item):
     k=item['k'];scope=item['scope']
-    if scope=='topk':return {('topk',k)}
+    if scope=='topk':
+        stages=['topk']
+        if a.scheme=='hybrid':
+            stages += ['block_cong','terminal','topk_other',*BLOCK_STEPS,*TERMINAL_STEPS]
+        return {(phase,k) for phase in stages}
     if scope=='vote':return {('vote',k)}
     if scope=='distance':return {('distance',k)}
     if scope=='pre-vote':return {(p,k) for p in ['distance','shuffle','rank_matrix','threshold','indicator_select','online_other','pre_vote_online']}
     if scope=='checkpoints':return {(p,k) for k in a.ks for p in ['topk','vote_frequency','vote_max','vote']}
     if scope=='shared':return {(p,k) for k in a.ks for p in ['block_cong','terminal','topk','vote']}
     if scope=='topk-vote' and a.scheme in ['shao','secknn']:return {(p,k) for p in ['topk','vote_frequency','vote_max','vote','online_other','topk_vote_online']}
-    stages=['distance','topk','vote','online_other','knn_online']
+    stages=['distance','topk','vote','online_other','topk_vote_online' if a.scheme=='hybrid' and scope=='topk-vote' else 'knn_online']
     if a.scheme=='hybrid':stages += ['block_cong','terminal','topk_other',*BLOCK_STEPS,*TERMINAL_STEPS]
     if a.scheme=='shao':stages += ['vote_frequency','vote_max']
     if a.scheme in ['secknn','kona']:stages += ['vote_frequency','vote_max','topk_vote_online']
@@ -428,7 +485,13 @@ def check_closure(phases,total,leaves,k):
     if abs(sum(float(phases[p,k]['online_ms']) for p in leaves)-float(phases[total,k]['online_ms']))>1e-5:
         raise RuntimeError(f'{total}: time closure failed')
 
-def summarize(out,rows):
+def compact_layout(layout):
+    sizes=layout.split(',')
+    if any(size!=sizes[0] for size in sizes[:-1]):return None
+    return f'{sizes.count(sizes[0])}x{sizes[0]}' + (
+        f'+{sizes[-1]}' if sizes[-1]!=sizes[0] else '')
+
+def summarize(out,rows,selections=()):
     write_csv(out/'phase_trials.csv',rows);summary=[]
     hybrid=[r for r in rows if r.get('actual_layout')]
     if hybrid:
@@ -437,6 +500,9 @@ def summarize(out,rows):
         for row in hybrid:
             key=(row['dataset'],row['network_profile'],row['k'],row['trial'])
             groups[key][row['part']][row['phase']]=row
+        selected_by_trial=defaultdict(list)
+        for record in selections:
+            selected_by_trial[(record['dataset'],record['network_profile'],record['k'],record['trial'])].append(record)
         pairs=[]
         for (data,profile,k,trial),parts in sorted(groups.items()):
             manual=sorted((part for part in parts if part.startswith('cut-')),
@@ -444,19 +510,39 @@ def summarize(out,rows):
             neighbors=[(before,after) for before,after in zip(manual,manual[1:])
                        if int(after.split('-')[1])==int(before.split('-')[1])+1]
             comparisons=([('auto',part) for part in manual] if 'auto' in parts else [])+neighbors
-            for before_part,after_part in comparisons:
+            comparison_types={pair:'adjacent-or-legacy' for pair in comparisons}
+            if any(r['topk']['scope']=='topk' for r in parts.values()):
+                by_layout={}
+                for part,phases in parts.items():
+                    layout=compact_layout(phases['topk']['actual_layout'])
+                    if layout:by_layout.setdefault(layout,part)
+                whole=next((part for part,p in parts.items() if ',' not in p['topk']['actual_layout']),None)
+                if whole:
+                    comparison_types.update({(whole,part):'vs-whole' for part in parts if part!=whole})
+                records=selected_by_trial[data,profile,k,trial]
+                points={r['point']:r for r in records}
+                for record in records:
+                    if record.get('reference') and record['depth_drop']=='1':
+                        before=by_layout.get(points[record['reference']]['layout'])
+                        after=by_layout.get(record['layout'])
+                        if before and after and before!=after:
+                            comparison_types[(before,after)]='selection-reference'
+            for (before_part,after_part),comparison_type in comparison_types.items():
                 before,after=parts[before_part],parts[after_part]
-                for step in ('knn_online','vote','topk','block_cong','terminal','topk_other',
-                             *BLOCK_STEPS,*TERMINAL_STEPS):
+                stages=('knn_online','topk_vote_online','vote','topk','block_cong','terminal','topk_other',
+                        *BLOCK_STEPS,*TERMINAL_STEPS)
+                for step in stages:
+                    if step not in before or step not in after:continue
                     basis,field={
                         'knn_online':('full_online_max','online_ms'),
+                        'topk_vote_online':('post_distance_max','online_ms'),
                         'vote':('full_online_critical_party','online_critical_party_ms'),
                     }.get(step,('topk_critical_party','topk_critical_party_ms'))
                     old,new=before[step],after[step]
                     pairs.append(dict(dataset=data,network_profile=profile,k=k,trial=trial,
                         before=old['actual_layout'],after=new['actual_layout'],phase=step,
                         saved_ms=old[field]-new[field],before_part=before_part,after_part=after_part,
-                        timing_basis=basis,before_ms=old[field],after_ms=new[field]))
+                        timing_basis=basis,before_ms=old[field],after_ms=new[field],comparison_type=comparison_type))
         write_csv(out/'layout_paired_deltas.csv',pairs)
     if rows and rows[0].get('headline_e2e_only'):rows=[r for r in rows if r['phase']=='knn_online']
     for key in sorted({(r.get('dataset',''),r['part'],r['k'],r['network_profile'],r['phase']) for r in rows}):
@@ -470,6 +556,10 @@ def summarize(out,rows):
         for party in [0,1]:
             for metric in ['online_ms','sent_bytes','transport_actions','exchange_rounds','theoretical_rounds','dcf_evaluate_calls']:
                 r[f'P{party}_{metric}_trials']=json.dumps([g[f'P{party}_{metric}'] for g in group])
+            dcf=[g[f'P{party}_dcf_evaluate_ms'] for g in group
+                 if g.get(f'P{party}_dcf_evaluate_ms') is not None]
+            r[f'P{party}_dcf_evaluate_samples']=len(dcf)
+            r[f'P{party}_mean_dcf_evaluate_ms']=statistics.mean(dcf) if dcf else None
         summary.append(r)
     write_csv(out/'summary.csv',summary)
     lines=['# KNN experiment results','',
@@ -509,12 +599,30 @@ def main():
     layouts.add_argument('--blocks',type=int,action='append',default=[])
     layouts.add_argument('--block-sizes',action='append',default=[])
     p.add_argument('--include-auto-layout',action='store_true',help='Interleave the original automatic layout with manual layouts')
+    p.add_argument('--include-depth-cost-layout',action='store_true',
+                   help='Interleave the depth-cost strategy with manual layouts')
+    p.add_argument('--partition-rule',choices=['legacy','depth-cost'])
+    p.add_argument('--model-latency-ms',type=float,help='Native profile only, one-way latency in ms')
+    p.add_argument('--model-bandwidth-Bms',type=float,help='Native profile only, bytes per ms per direction')
+    p.add_argument('--plan-only',action='store_true',help='Run only the public Hybrid depth-cost planner')
+    p.add_argument('--prepared-distances',action='store_true',
+                   help='Hybrid/topk or hybrid/topk-vote reads cached distance/label shares')
     p.add_argument('--output',type=Path)
     p.add_argument('--dry-run',action='store_true')
     a=p.parse_args();os.chdir(ROOT)
     a.layout_cases=[]
-    if a.blocks or a.block_sizes or a.include_auto_layout:
-        if (a.scheme,a.scope)!=('hybrid','full'):p.error('layout comparisons require hybrid/full')
+    manual=bool(a.blocks or a.block_sizes)
+    formal=a.scheme=='hybrid' and a.scope in ('full','topk-vote','topk')
+    automatic=a.partition_rule=='depth-cost' or a.include_depth_cost_layout
+    if a.partition_rule and (not formal or manual or a.include_auto_layout or a.include_depth_cost_layout):
+        p.error('--partition-rule requires formal Hybrid and excludes manual or interleaved layouts')
+    if a.plan_only and not (a.scheme=='hybrid' and a.scope=='topk' and a.partition_rule=='depth-cost'):
+        p.error('--plan-only requires hybrid/topk with --partition-rule depth-cost')
+    if a.include_depth_cost_layout and not manual:p.error('--include-depth-cost-layout requires a manual layout')
+    if a.partition_rule:
+        a.layout_cases.append(dict(part=a.partition_rule,partition_rule=a.partition_rule))
+    if manual or a.include_auto_layout:
+        if not formal:p.error('layout comparisons require formal Hybrid')
         if a.include_auto_layout and not (a.blocks or a.block_sizes):p.error('include-auto-layout requires a manual layout')
         if a.include_auto_layout:a.layout_cases.append(dict(part='auto',layout_flag='',layout_value=''))
         flag,values=('--blocks',a.blocks) if a.blocks else ('--block-sizes',a.block_sizes)
@@ -523,21 +631,34 @@ def main():
             if not re.fullmatch(r'[1-9][0-9]*(?:,[1-9][0-9]*)*',value) or any(int(v)>2147483647 for v in value.split(',')):
                 p.error('layout entries must be positive 32-bit integers')
             a.layout_cases.append(dict(part=f'cut-{i:02d}',layout_flag=flag,layout_value=value))
+        if a.include_depth_cost_layout:
+            a.layout_cases.append(dict(part='depth-cost',partition_rule='depth-cost'))
     if a.chunking is not None and not (a.scheme=='hybrid' or (a.scheme=='kona' and a.kona_backend=='batched-dcf')):p.error('--chunking requires hybrid or kona/batched-dcf')
-    if (a.comparator!='hybrid' or a.matrix_backend!='auto') and (a.scheme!='hybrid' or a.scope!='full'):
+    if (a.comparator!='hybrid' or a.matrix_backend!='auto') and (a.scheme!='hybrid' or a.scope not in ('full','topk-vote','topk')):
         p.error('Explicit selection backend overrides currently require --scheme hybrid --scope full')
     if a.lan_threshold!=DEFAULTS['LAN_THRESHOLD'] or a.wan_threshold!=DEFAULTS['WAN_THRESHOLD']:
         p.error('Thresholds must match Machines/kona-bench-config.hpp; stale overrides are rejected')
     if a.scheme!='hybrid' and any(flag.split('=',1)[0] in ['--lan-threshold','--wan-threshold'] for flag in sys.argv[1:]):
         p.error('Threshold assertions are only applicable to hybrid')
-    if a.scope=='topk' and (a.scheme!='kona' or a.kona_backend!='batched-dcf'):p.error('--scope topk requires --scheme kona --kona-backend batched-dcf')
-    if a.scope=='topk-vote' and a.scheme not in ['shao','secknn']:p.error('--scope topk-vote supports shao or native secknn')
+    if a.scope=='topk' and not (a.scheme=='hybrid' or (a.scheme=='kona' and a.kona_backend=='batched-dcf')):
+        p.error('--scope topk requires hybrid or kona/batched-dcf')
+    if a.scope=='topk-vote' and a.scheme not in ['shao','secknn','hybrid']:p.error('--scope topk-vote supports shao or native secknn')
     if a.scope=='vote' and a.scheme not in ['hybrid','constantpp']:p.error('--scope vote supports hybrid/constantpp')
+    if a.prepared_distances!=(formal and a.scope in ('topk','topk-vote') and not a.plan_only):
+        p.error('--prepared-distances is required for measured hybrid/topk or hybrid/topk-vote')
     if a.profiles is None:a.profiles=['wan'] if a.scheme=='shao' else ['lan','wan']
-    if any(profile not in ('lan','wan','native') for profile in a.profiles) and (a.scheme,a.scope)!=('hybrid','full'):
+    if any(profile not in ('lan','wan','native') for profile in a.profiles) and not (a.scheme=='hybrid' and a.scope in ('full','topk-vote','topk')):
         p.error('super-dc, mid-lan and mid-wan require hybrid/full')
-    if a.monitor and 'native' in a.profiles:p.error('--monitor requires a shaped profile')
-    if a.datasets and not ((a.scheme in ['kona','secknn','hybrid'] and a.scope=='full') or (a.scope=='distance') or (a.scheme=='kona' and a.scope=='topk') or (a.scheme=='shao' and a.scope=='topk-vote')):p.error('--datasets requires supported full/distance, KONA topk or Shao topk-vote')
+    if a.monitor and ('native' in a.profiles or a.plan_only):p.error('--monitor requires a measured shaped profile')
+    if automatic and (effective_chunking(a,'hybrid')!='off' or a.comparator!='hybrid' or a.matrix_backend!='auto'):
+        p.error('depth-cost requires chunking off and the shared threshold backend policy')
+    if automatic and 'native' in a.profiles:
+        if (a.model_latency_ms is None or not math.isfinite(a.model_latency_ms) or a.model_latency_ms<0 or
+                a.model_bandwidth_Bms is None or not math.isfinite(a.model_bandwidth_Bms) or a.model_bandwidth_Bms<=0):
+            p.error('native depth-cost requires finite model latency >= 0 and bandwidth > 0')
+    elif a.model_latency_ms is not None or a.model_bandwidth_Bms is not None:
+        p.error('Explicit model parameters apply only to native depth-cost')
+    if a.datasets and not ((a.scheme in ['kona','secknn','hybrid'] and a.scope=='full') or (a.scope=='distance') or (a.scheme in ('kona','hybrid') and a.scope=='topk') or (a.scheme in ['shao','hybrid'] and a.scope=='topk-vote')):p.error('--datasets requires supported full/distance, KONA topk or Shao topk-vote')
     if a.e2e_only and a.scope!='full':p.error('--e2e-only requires --scope full')
     def dataset_spec(name):
         name='mnist' if name=='minist' else name
@@ -550,8 +671,9 @@ def main():
             meta=list(map(int,(local/'Knn-meta').read_text().split()))
             if len(meta)!=3 or meta[2]!=1:p.error('exactly one stored query is required')
             features,n,_=meta
-            labels=list(map(int,(local/'P0-0-Y-Train').read_text().split()))
-            if labels and min(labels)>=0:domain=max(labels)+1
+            if not (a.scheme=='hybrid' and a.scope=='topk'):
+                labels=list(map(int,(local/'P0-0-Y-Train').read_text().split()))
+                if labels and min(labels)>=0:domain=max(labels)+1
         elif a.datasets:p.error('Missing local dataset metadata: '+str(local))
         return dict(dataset=path,N=n,features=features,label_domain=domain,dataset_name=Path(path).name)
     a.dataset_specs=[dataset_spec(name) for name in (a.datasets or [a.dataset])]
@@ -567,11 +689,19 @@ def main():
     if a.scheme=='constantpp' and a.scope=='experiment' and a.n<2:p.error('pre-vote requires N>1')
     contracts={profile:network_contract(profile,'serialized',a.container) for profile in a.profiles if profile!='native'}
     if any(not c['version'].endswith('-serialized-v4') for c in contracts.values()):p.error('Formal KNN requires serialized-v4 network configuration')
+    for item in jobs:
+        if item.get('partition_rule')=='depth-cost':
+            profile=item['network_profile']
+            model=(dict(latency_ms=a.model_latency_ms,bandwidth_Bms=a.model_bandwidth_Bms)
+                   if profile=='native' else model_parameters(contracts[profile]))
+            item['model']=dict(model,threshold=HYBRID_THRESHOLDS['lan' if profile=='native' else profile],
+                               version='cut-v3-topk-nonnegative-v1')
     manifest=dict(network_pacing='serialized',network_contracts=contracts,network_validation='mandatory_before_after_independent_of_monitor',scheme=a.scheme,scope=a.scope,dataset=a.dataset,N=a.n,features=a.features,query_count=1,
         datasets=a.dataset_specs,kona_backend=a.kona_backend if a.scheme=='kona' else 'NOT_APPLICABLE',headline_e2e_only=a.e2e_only,planned_pairs=len(jobs),schedule=jobs,cpu_affinity=[0,2],core_exclusivity='NOT_VERIFIED',warmup_trials=0,
         secmax_mode=a.secmax_mode,topk_mode=a.topk_mode,comparator=a.comparator,matrix_backend=a.matrix_backend,chunking=effective_chunking(a,a.scheme),chunk_limits=dict(dcf=DEFAULTS['DCF_CHUNK'],mul=DEFAULTS['MUL_CHUNK']) if effective_chunking(a,a.scheme)=='on' else None,rounds_schema='theoretical_without_chunk_vs_actual_exchange',hybrid_thresholds=HYBRID_THRESHOLDS,shao_network='rotated-msb-all-layers',shao_vote='batched-dcf',
         monitoring=dict(enabled=a.monitor,observer_cpu=4,sample_seconds=5,network_probe_mib=64),
-        phase_semantics='full=measured E2E; checkpoints/shared/distance+topk-vote=staged/composed')
+        prepared_distances=a.prepared_distances,plan_only=a.plan_only,
+        phase_semantics='hybrid/topk-vote=measured from cached distance shares through label share; full=measured E2E; checkpoints/shared/distance+topk-vote=staged/composed')
     if a.dry_run:print(json.dumps(manifest,indent=2));return
     lock=open('/tmp/kona-bench-experiment.lock','a+')
     try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -583,7 +713,30 @@ def main():
     print(f'RESULT_DIRECTORY={out}',flush=True)
     baseline=source_hashes();manifest.update(source_sha256=baseline,command=sys.argv,started_utc=stamp)
     (out/'batch_manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    rows=[];batch_rows=[];network_checks=[];completed=0;failure=None;original=None;touched=False;started=time.monotonic()
+    if a.plan_only:
+        binary=REMOTE+'/'+TARGET
+        binary_hash=subprocess.check_output(['docker','exec',a.container,'sha256sum',binary],text=True).split()[0]
+        manifest['binary_sha256']=binary_hash
+        (out/'batch_manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        plan_rows=[]
+        for item in jobs:
+            a.dataset=item['dataset'];a.n=item['N']
+            log=out/'raw'/(item['job']+'.log')
+            with log.open('w') as handle:
+                subprocess.run(['docker','exec',a.container,binary,'-p','0',*command_arguments(a,item)],
+                               check=True,stdout=handle,stderr=subprocess.STDOUT,timeout=a.timeout)
+            meta,_=parse(log,item)
+            records=layout_records(log)
+            validate_selection(meta,records,item)
+            plan_rows.extend(selection_rows(item,meta,records))
+        if baseline!=source_hashes() or binary_hash!=subprocess.check_output(
+                ['docker','exec',a.container,'sha256sum',binary],text=True).split()[0]:
+            raise RuntimeError('Source or binary changed during public planning')
+        write_csv(out/'layout_selection.csv',plan_rows)
+        (out/'batch_status.json').write_text(json.dumps(dict(status='COMPLETED',planned_jobs=len(jobs)))+'\n')
+        print(f'COMPLETED: {out}',flush=True)
+        return
+    rows=[];batch_rows=[];selection_data=[];network_checks=[];completed=0;failure=None;original=None;touched=False;started=time.monotonic()
     env=dict(os.environ,KONA_CONTAINER=a.container,KONA_NETWORK_PRIVILEGED='1')
     def validate_network(item,boundary):
         job=item['job'];profile=item['network_profile']
@@ -625,13 +778,17 @@ qdisc=subprocess.check_output(['tc','qdisc','show','dev','lo'],text=True)
 if any(line and not line.startswith('qdisc noqueue ') for line in qdisc.splitlines()):raise RuntimeError('Existing network shaping; refusing to replace it')
 features=subprocess.check_output(['ethtool','-k','lo'],text=True)
 flags={short:next(l.split(':',1)[1].strip().split()[0] for l in features.splitlines() if l.startswith(long+':')) for long,short in [('tcp-segmentation-offload','tso'),('generic-segmentation-offload','gso'),('generic-receive-offload','gro')]}
-files={str(data/f):hashlib.sha256((data/f).read_bytes()).hexdigest() for f in ['Knn-meta','P0-0-X-Train','P0-0-Y-Train','P1-0-X-Test','P1-0-Y-Test']}
+names=['Knn-meta']
+if sys.argv[5]!='1':names+=['P0-0-X-Train','P0-0-Y-Train','P1-0-X-Test','P1-0-Y-Test']
+if sys.argv[4]=='1':names+=['Prepared-distance-clear','Prepared-distance-P0','Prepared-distance-P1']
+files={str(data/f):hashlib.sha256((data/f).read_bytes()).hexdigest() for f in names}
 print(json.dumps(dict(runtime_dir=str(runtime),offload=flags,meta=dims,binary_sha256=hashlib.sha256((root/'knn-bench.x').read_bytes()).hexdigest(),dataset_files_sha256=files,key_source=str(keys))))
 '''
         infos={}
         for spec in a.dataset_specs:
             info=json.loads(subprocess.check_output(['docker','exec',a.container,'python3','-c',probe,spec['dataset'],a.runtime_dir or '',
-                '/tmp/knn-bench-'+uuid.uuid4().hex],text=True))
+                '/tmp/knn-bench-'+uuid.uuid4().hex,str(int(a.prepared_distances)),
+                str(int(a.scheme=='hybrid' and a.scope=='topk'))],text=True))
             if info['meta']!=[spec['features'],spec['N'],1]:raise RuntimeError('Host/container dataset dimensions disagree')
             infos[spec['dataset']]=info
         info=infos[a.dataset];original=info['offload'];manifest.update(info)
@@ -660,6 +817,8 @@ print(json.dumps(dict(runtime_dir=str(runtime),offload=flags,meta=dims,binary_sh
                     path=out/'raw'/f'{job}-P{party}.log';paths.append(path);handle=path.open('w');handles.append(handle)
                     cmd=['env',f'KONA_SOURCE_REVISION={revision}','KONA_SOURCE_DIRTY=True',
                         f'KONA_BENCH_SOURCE={REMOTE}/Machines/knn-bench.cpp',f'KONA_BENCH_BINARY={REMOTE}/{TARGET}',
+                        f'KONA_PREPARED_DISTANCE_PREFIX={a.dataset}/Prepared-distance' if a.prepared_distances else 'KONA_PREPARED_DISTANCE_PREFIX=',
+                        f'KONA_TOPK_ONLY={int(a.scheme=="hybrid" and item["scope"]=="topk")}',
                         f'KONA_DATASET_PATH={a.dataset}',f'KONA_RUN_ID={out.name}/{job}',
                         'bash',REMOTE+'/Scripts/kona-bench-log.sh','timeout','--kill-after=5',str(a.timeout),
                         REMOTE+'/'+TARGET,'-p',str(party),'-pn','33000',*command_arguments(a,item)]
@@ -727,18 +886,27 @@ for pid in matching():
                 if item['bench_scheme']=='kona' and meta.get('kona_backend')!=a.kona_backend:raise RuntimeError('Wrong KONA original/batched-dcf backend')
                 if item['bench_scheme']=='constantpp' and item['scope'] in ['full','vote'] and meta.get('secmax_mode')!=a.secmax_mode:
                     raise RuntimeError('ConstantPP SecMax mode mismatch: requested '+a.secmax_mode+', got '+str(meta.get('secmax_mode')))
-                if a.scheme=='hybrid' and item['scope']=='full':
+                if a.scheme=='hybrid' and item['scope'] in ('full','topk-vote','topk'):
                     if meta.get('comparator_override')!=a.comparator or meta.get('matrix_backend_override')!=a.matrix_backend:
                         raise RuntimeError('Hybrid backend override was not applied')
                     if item.get('expected_layout') and meta.get('actual_layout')!=item['expected_layout']:
                         raise RuntimeError('effective layout differs from requested layout')
-                    expected_rule='manual-cut-v3' if item.get('layout_flag') else 'original-formula-and-4k-gt-Lmax-cutoff'
+                    expected_rule=('depth-cost' if item.get('model') else 'manual-cut-v3' if item.get('layout_flag')
+                                   else 'original-formula-and-4k-gt-Lmax-cutoff')
                     if meta.get('partition_rule')!=expected_rule:raise RuntimeError('layout rule mismatch')
                     for line in paths[party].read_text().splitlines():
                         if line.startswith('BENCH_BATCH '):
                             batch_rows.append(dict(job=job,party=party,actual_layout=meta['actual_layout'],
                                 **dict(field.split('=',1) for field in line.split()[1:])))
-                    if meta.get('vote_backend')!='DCF_OPTIMIZED'  or meta.get('full_knn_measured')!='1':
+                    if item['scope']=='topk-vote' and (meta.get('distance_execution_count')!='0' or meta.get('post_distance_measured')!='1'):
+                        raise RuntimeError('prepared scope executed distance or missed independent online timer')
+                    if item['scope']=='topk':
+                        expected_output='topk_membership_mask' if ',' in meta['actual_layout'] else 'ordered_topk'
+                        if (meta.get('output_scope')!=expected_output or meta.get('vote_backend')!='NOT_APPLICABLE' or
+                                meta.get('distance_execution_count')!='0' or meta.get('full_knn_measured')!='0' or
+                                abs(float(meta['topk_online_ms'])-float(phases['topk',item['k']]['online_ms']))>1e-6):
+                            raise RuntimeError('Expected independent prepared-distance Top-k, without vote')
+                    elif meta.get('vote_backend')!='DCF_OPTIMIZED' or (item['scope']=='full' and meta.get('full_knn_measured')!='1'):
                         raise RuntimeError('Hybrid must use optimized vote and measured full online flow')
                 if (meta.get('party'),meta.get('train_count'),meta.get('features'))!=(str(party),str(a.n),str(a.features)):raise RuntimeError('Wrong party/scale')
                 evidence=f'BENCH_AFFINITY party={party} cpu={0 if party==0 else 2} source=cpp_bench affinity_check=PASS'
@@ -747,10 +915,14 @@ for pid in matching():
                 actual={path:digest for digest,path in re.findall(r'^([0-9a-f]{64})  (.+)$',paths[party].read_text(),re.M)}
                 if actual!=info['dataset_files_sha256']:raise RuntimeError('Dataset changed')
                 if item['scope']=='full':check_closure(phases,'knn_online',['distance','topk','vote','online_other'],item['k'])
-                if a.scheme=='hybrid' and item['scope']=='full':
+                if a.scheme=='hybrid' and item['scope'] in ('full','topk-vote','topk'):
                     check_closure(phases,'topk',['block_cong','terminal','topk_other'],item['k'])
                     check_closure(phases,'block_cong',BLOCK_STEPS,item['k'])
                     check_closure(phases,'terminal',TERMINAL_STEPS,item['k'])
+                if a.scheme=='hybrid' and item['scope']=='topk-vote':
+                    check_closure(phases,'topk_vote_online',['topk','vote','online_other'],item['k'])
+                    if float(phases['distance',item['k']]['online_ms'])!=0:
+                        raise RuntimeError('cached distances were recomputed')
                 if a.scheme in ['shao','secknn'] and item['scope'] in ['full','topk-vote']:
                     check_closure(phases,'vote',['vote_frequency','vote_max'],item['k'])
                     if item['scope']=='topk-vote':check_closure(phases,'topk_vote_online',['topk','vote','online_other'],item['k'])
@@ -761,12 +933,23 @@ for pid in matching():
                     for k in a.ks:check_closure(phases,'topk',['block_cong','terminal'],k)
                     nodes=[l for l in paths[party].read_text().splitlines() if l.startswith('SHARED_NODE ')]
                     if len(nodes)!=int(meta['executed_unique_layer_count']) or any('execution_count=1 ' not in l for l in nodes):raise RuntimeError('Invalid shared execution trace')
-            hybrid_full=a.scheme=='hybrid' and item['scope']=='full'
+            hybrid_full=a.scheme=='hybrid' and item['scope'] in ('full','topk-vote','topk')
             if hybrid_full:
                 if parsed[0][0]['actual_layout']!=parsed[1][0]['actual_layout']:
                     raise RuntimeError('party layouts differ')
                 topk_party=max(range(2),key=lambda p:float(parsed[p][1]['topk',item['k']]['online_ms']))
-                online_party=max(range(2),key=lambda p:float(parsed[p][1]['knn_online',item['k']]['online_ms']))
+                total_phase={'topk':'topk','topk-vote':'topk_vote_online','full':'knn_online'}[item['scope']]
+                online_party=max(range(2),key=lambda p:float(parsed[p][1][total_phase,item['k']]['online_ms']))
+                for key in ('block_keeps','network_structural_depth','comparators','matrix_comparators','rank_mask_comparators'):
+                    if parsed[0][0][key]!=parsed[1][0][key]:
+                        raise RuntimeError('Party execution plans differ: '+key)
+                if item.get('model'):
+                    records=[layout_records(path) for path in paths]
+                    for (meta,_),party_records in zip(parsed,records):
+                        validate_selection(meta,party_records,item)
+                    if records[0]!=records[1]:raise RuntimeError('Party public selection records differ')
+                    selection_data.extend(selection_rows(item,parsed[0][0],records[0]))
+                    write_csv(out/'layout_selection.csv',selection_data)
                 write_csv(out/'topk_batches.csv',batch_rows)
             for phase,k in sorted(expected(a,item)):
                 row=dict(scheme=a.scheme,dataset=a.dataset,kona_backend=a.kona_backend if a.scheme=='kona' else 'NOT_APPLICABLE',headline_e2e_only=a.e2e_only,part=item['part'],scope=item['scope'],k=k,trial=item['trial'],network_profile=item['network_profile'],
@@ -774,8 +957,10 @@ for pid in matching():
                     timing_kind='composed' if item['scope']=='shared' and phase in ['topk','block_cong'] else 'measured')
                 for party,(_,phases) in enumerate(parsed):
                     r=phases[phase,k]
-                    for metric in ['online_ms','sent_bytes','transport_actions','exchange_rounds','theoretical_rounds','dcf_evaluate_calls']:
-                        row[f'P{party}_{metric}']=float(r[metric]) if metric=='online_ms' else int(r.get(metric,0))
+                    row[f'P{party}_online_ms']=float(r['online_ms'])
+                    row[f'P{party}_dcf_evaluate_ms']=optional_dcf_ms(r)
+                    for metric in ['sent_bytes','transport_actions','exchange_rounds','theoretical_rounds','dcf_evaluate_calls']:
+                        row[f'P{party}_{metric}']=int(r[metric])
                     if row[f'P{party}_transport_actions']!=2*row[f'P{party}_exchange_rounds']:raise RuntimeError('Round/action mismatch')
                     if not math.isfinite(row[f'P{party}_online_ms']) or row[f'P{party}_online_ms']<0:raise RuntimeError('Invalid time')
                 row['online_ms']=max(row['P0_online_ms'],row['P1_online_ms']);row['sent_bytes']=max(row['P0_sent_bytes'],row['P1_sent_bytes'])
@@ -785,11 +970,17 @@ for pid in matching():
                         topk_critical_party_ms=row[f'P{topk_party}_online_ms'] if hybrid_full else '',
                         online_critical_party=online_party if hybrid_full else '',
                         online_critical_party_ms=row[f'P{online_party}_online_ms'] if hybrid_full else '')
+                    if hybrid_full:
+                        row.update(partition_rule=parsed[0][0]['partition_rule'],
+                                   structure_depth=int(parsed[0][0]['network_structural_depth']))
                     for party,(_,phases) in enumerate(parsed):
+                        if hybrid_full:
+                            for name in ('depth_scan_ms','cost_estimation_ms','execution_plan_ms'):
+                                row[f'P{party}_{name}']=float(parsed[party][0][name])
                         for key in ('comparators','pcr_comparators','dcf_comparators','executed','scs_items'):
                             row[f'P{party}_{key}']=phases[phase,k].get(key,'')
                 rows.append(row)
-            completed+=1;summarize(out,rows)
+            completed+=1;summarize(out,rows,selection_data)
         frozen()
     except BaseException as e:
         failure=str(e) or type(e).__name__;raise
@@ -801,7 +992,7 @@ for pid in matching():
                 flags=[v for key,value in original.items() for v in (key,value)]
                 cleanup.append(subprocess.run(['docker','exec','--privileged',a.container,'ethtool','-K','lo',*flags],stdout=log,stderr=subprocess.STDOUT).returncode)
                 cleanup.append(subprocess.run(['docker','exec',a.container,'bash','-lc','tc qdisc show dev lo; ethtool -k lo'],stdout=log,stderr=subprocess.STDOUT).returncode)
-        summarize(out,rows)
+        summarize(out,rows,selection_data)
         (out/'batch_status.json').write_text(json.dumps(dict(status='FAILED' if failure or any(cleanup) else 'COMPLETED',
             error=failure,planned_pairs=len(jobs),completed_pairs=completed,cleanup_exit_codes=cleanup,
             wall_seconds=time.monotonic()-started),indent=2)+'\n')
