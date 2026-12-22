@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "constantpp-comm.hpp"
+#include "offline-online-exp/table3-session.hpp"
 
 namespace ConstantPP
 {
@@ -95,6 +96,15 @@ std::vector<Ring> sec_mul_vector_reuse(
                 "ConstantPP SecMul vector reuse: size mismatch");
 
     const std::size_t n = x_share.size();
+    if (KonaTable3::active)
+    {
+        const auto* fresh = KonaTable3::active->take_triples(n);
+        std::vector<BeaverTripleParty> triples;
+        triples.reserve(n);
+        for (size_t i = 0; i < n; ++i)
+            triples.push_back({fresh[i][0], fresh[i][1], fresh[i][2]});
+        return sec_mul_vector_fresh(player, playerno, x_share, y_share, triples, stats);
+    }
     std::vector<Ring> local(2 * n);
 
     for (std::size_t i = 0; i < n; ++i)

@@ -120,7 +120,7 @@ class SecMaxLocalFssL2 {
             batch_tmp_v[idx] = 0;
         }
 
-        for (int i = 0; i < K - 1; i++)
+        for (size_t i = 0; i < cache.nodes.size(); i++)
         {
             const Node& node = cache.nodes.at(i);
             for (size_t idx = 0; idx < batch_size; idx++)
@@ -215,6 +215,25 @@ public:
             if (!(f >> value)) throw std::runtime_error("SecMax L2 requires both offline test r shares");
             public_alpha += SignedZ2<K>(value);
         }
+        prepare_rank(k);
+    }
+
+    // Same performance-only rank path, using the coordinator's fresh DCF
+    // cache and its public threshold. Frequencies are still opened by rank_greater.
+    SecMaxLocalFssL2(int party, size_t k, const KonaDealerDcf::Key& fresh,
+            const Ring& threshold) : playerno(party)
+    {
+        cache.initial_seed = KonaDealerDcf::encode_seed(fresh.seed);
+        cache.cw = fresh.final_word;
+        for (auto node : fresh.nodes)
+            cache.nodes.push_back({node.scw, node.vcw, node.tcw0, node.tcw1});
+        public_alpha = SignedZ2<K>(threshold);
+        prepare_rank(k);
+    }
+
+private:
+    void prepare_rank(size_t k)
+    {
         plan = make_sec_bcom_upper_triangle_plan(k);
         peer.resize(k); opened.resize(k); ranks.resize(k);
         const size_t batch = std::min<size_t>(plan.pairs.size(), 16384);
@@ -222,6 +241,7 @@ public:
         batch_seeds.reserve(2 * batch); batch_tmp_t.reserve(2 * batch); batch_tmp_v.reserve(2 * batch);
     }
 
+public:
     std::vector<Ring> rank_greater(const std::vector<Ring>& values,
             RealTwoPartyPlayer* player, ProtocolStats* protocol_stats)
     {

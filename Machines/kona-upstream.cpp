@@ -1353,6 +1353,10 @@ void KNN_party_optimized::compute_ESD_for_one_query(int idx_of_test)
     for(int i=0;i<num_train_data;i++)
     {
         m_ESD_vec[i][0]=compute_ESD_two_sample(i,idx_of_test);
+#ifdef KONA_STAGE_BENCH
+        if (KonaTable3::active)
+            continue;
+#endif
         if(playerno==0){
             m_ESD_vec[i][1]=Z2<K>(m_sample[i]->label) -m_Train_Triples_1[i][0];
         }

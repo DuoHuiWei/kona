@@ -62,11 +62,12 @@ inline void xor_and_packed_batch_l2(
     assert(x.size() == y.size());
     z.resize(x.size());
 
+    const auto* triples = KonaTable3::active ? KonaTable3::active->take_and(x.size()) : nullptr;
     octetStream send_os, receive_os;
     for (size_t i = 0; i < x.size(); i++)
     {
-        pack_u64(send_os, x[i]);
-        pack_u64(send_os, y[i]);
+        pack_u64(send_os, triples ? x[i] ^ triples[i][0] : x[i]);
+        pack_u64(send_os, triples ? y[i] ^ triples[i][1] : y[i]);
     }
 
     player->exchange_concurrent(send_os, receive_os);
@@ -77,7 +78,17 @@ inline void xor_and_packed_batch_l2(
         uint64_t peer_e = unpack_u64(receive_os);
         uint64_t d = x[i] ^ peer_d;
         uint64_t e = y[i] ^ peer_e;
-        z[i] = player->my_num() == 0 ? (d & e) : 0;
+        if (triples)
+        {
+            const auto& [a, b, c] = triples[i];
+            d ^= a;
+            e ^= b;
+            z[i] = c ^ (d & b) ^ (e & a);
+        }
+        else
+            z[i] = 0;
+        if (player->my_num() == 0)
+            z[i] ^= d & e;
     }
 }
 

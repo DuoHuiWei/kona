@@ -1,6 +1,7 @@
 #ifndef MACHINES_KONA_SHARE_CONVERSION_HPP_
 #define MACHINES_KONA_SHARE_CONVERSION_HPP_
 
+#include "offline-online-exp/table3-session.hpp"
 #include "kona-bench-config.hpp"
 #include <algorithm>
 #include <cassert>
@@ -97,6 +98,10 @@ void mul_vector_additive_kona_l2(
         RealTwoPartyPlayer* player)
 {
     assert(v1.size() == v2.size());
+    if constexpr (K == 64)
+        if (KonaTable3::active)
+            return KonaTable3::multiply(v1.size(), [&](size_t i) { return v1[i]; },
+                    [&](size_t i) { return v2[i]; }, res, player);
     res.resize(v1.size());
 
     RingShare<K> a(0), b(0), c(0);
@@ -139,6 +144,10 @@ void mul_vector_additive_kona_l2(
     }
 
     assert(v1.size() == v2.size() * 2);
+    if constexpr (K == 64)
+        if (KonaTable3::active)
+            return KonaTable3::multiply(v1.size(), [&](size_t i) { return v1[i]; },
+                    [&](size_t i) { return v2[i % v2.size()]; }, res, player);
     res.resize(v1.size());
 
     RingShare<K> a(0), b(0), c(0);
@@ -289,9 +298,10 @@ std::vector<RingShare<K>> open_additive_batch_l2(
         RealTwoPartyPlayer* player)
 {
     std::vector<RingShare<K>> opened(local.size());
-    for (size_t offset = 0; offset < local.size(); offset += KONA_DEFAULT_BATCH_CHUNK)
+    const auto batch_size = KonaBenchConfig::mul_chunk();
+    for (size_t offset = 0; offset < local.size(); offset += batch_size)
     {
-        size_t len = std::min(KONA_DEFAULT_BATCH_CHUNK, local.size() - offset);
+        size_t len = std::min(batch_size, local.size() - offset);
         std::vector<RingShare<K>> chunk(len);
         for (size_t i = 0; i < len; i++)
             chunk[i] = local[offset + i];
@@ -315,9 +325,10 @@ std::vector<RingShare<K>> open_xor_batch_l2(
         RealTwoPartyPlayer* player)
 {
     std::vector<RingShare<K>> opened(local.size());
-    for (size_t offset = 0; offset < local.size(); offset += KONA_DEFAULT_BATCH_CHUNK)
+    const auto batch_size = KonaBenchConfig::mul_chunk();
+    for (size_t offset = 0; offset < local.size(); offset += batch_size)
     {
-        size_t len = std::min(KONA_DEFAULT_BATCH_CHUNK, local.size() - offset);
+        size_t len = std::min(batch_size, local.size() - offset);
         std::vector<RingShare<K>> chunk(len);
         for (size_t i = 0; i < len; i++)
             chunk[i] = local[offset + i];
@@ -344,9 +355,10 @@ std::vector<RingShare<K>> open_subtractive_batch_l2(
         RealTwoPartyPlayer* player)
 {
     std::vector<RingShare<K>> opened(local.size());
-    for (size_t offset = 0; offset < local.size(); offset += KONA_DEFAULT_BATCH_CHUNK)
+    const auto batch_size = KonaBenchConfig::mul_chunk();
+    for (size_t offset = 0; offset < local.size(); offset += batch_size)
     {
-        size_t len = std::min(KONA_DEFAULT_BATCH_CHUNK, local.size() - offset);
+        size_t len = std::min(batch_size, local.size() - offset);
         std::vector<RingShare<K>> chunk(len);
         for (size_t i = 0; i < len; i++)
             chunk[i] = local[offset + i];

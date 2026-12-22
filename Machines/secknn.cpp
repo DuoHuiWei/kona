@@ -33,7 +33,11 @@ ez::ezOptionParser opt;
 RealTwoPartyPlayer* player;
 void parse_argv(int argc, const char** argv);
 void gen_fake_dcf(int beta, int n);
-bigint evaluate(Z2<K> x, int n,int playerID);
+bigint evaluate(Z2<K> x, int n,int playerID
+#ifdef SECKNN_STAGE_BENCH
+        , const KonaDealerDcf::Key* fresh = nullptr
+#endif
+);
 long long call_evaluate_time=0;
 
 
@@ -831,27 +835,42 @@ void KNN_party_base::compare_in_vec(vector<Z2<K>>&shares,const vector<int>compar
 {
     assert(compare_idx_vec.size()&&compare_idx_vec.size()==compare_res.size());
     bigint r_tmp;
-    fstream r;
-    r.open("Player-Data/2-fss/r" + to_string( m_playerno), ios::in);
-    r >> r_tmp;
-    r.close();
+    const int size_res=compare_idx_vec.size()/2;
+#ifdef SECKNN_STAGE_BENCH
+    const auto* fresh = KonaDealerDcf::active ? KonaDealerDcf::active->take(size_res) : nullptr;
+    if (!fresh)
+#endif
+    {
+        fstream r;
+        r.open("Player-Data/2-fss/r" + to_string( m_playerno), ios::in);
+        r >> r_tmp;
+        r.close();
+    }
     SignedZ2<K>alpha_share=(SignedZ2<K>)r_tmp;
     // cout<<"\n bigint:"<<r_tmp<<"  Z2<K>: " << alpha_share<<endl;
-    int size_res=compare_idx_vec.size()/2;
+
 
     vector<SignedZ2<K>>compare_res_t(compare_res.size());
     if(greater_than)
     {
         for(int i=0;i<size_res;i++)
         {
-            compare_res_t[i]=SignedZ2<K>(shares[compare_idx_vec[2*i+1]])-SignedZ2<K>(shares[compare_idx_vec[2*i]])+alpha_share;
+            compare_res_t[i]=SignedZ2<K>(shares[compare_idx_vec[2*i+1]])-SignedZ2<K>(shares[compare_idx_vec[2*i]])+alpha_share
+#ifdef SECKNN_STAGE_BENCH
+                + (fresh ? SignedZ2<K>(fresh[i].mask_share) : SignedZ2<K>(0))
+#endif
+                ;
             //  cout<<reveal_one_num_to(shares[compare_idx_vec[2*i]],0)<<" "<<reveal_one_num_to(shares[compare_idx_vec[2*i+1]],0)<<endl;
         }
     }
     else{
         for(int i=0;i<size_res;i++)
         {
-            compare_res_t[i]=SignedZ2<K>(shares[compare_idx_vec[2*i]])-SignedZ2<K>(shares[compare_idx_vec[2*i+1]])+alpha_share;
+            compare_res_t[i]=SignedZ2<K>(shares[compare_idx_vec[2*i]])-SignedZ2<K>(shares[compare_idx_vec[2*i+1]])+alpha_share
+#ifdef SECKNN_STAGE_BENCH
+                + (fresh ? SignedZ2<K>(fresh[i].mask_share) : SignedZ2<K>(0))
+#endif
+                ;
             //  cout<<reveal_one_num_to(shares[compare_idx_vec[2*i]],0)<<" "<<reveal_one_num_to(shares[compare_idx_vec[2*i+1]],0)<<endl;
         }
     }
@@ -878,9 +897,17 @@ void KNN_party_base::compare_in_vec(vector<Z2<K>>&shares,const vector<int>compar
     {
         bigint dcf_res_u, dcf_res_v, dcf_res, dcf_res_reveal;
         SignedZ2<K> dcf_u,dcf_v;
-        dcf_res_u = evaluate(tmp_res[i], K,m_playerno);
+        dcf_res_u = evaluate(tmp_res[i], K,m_playerno
+#ifdef SECKNN_STAGE_BENCH
+                , fresh ? &fresh[i] : nullptr
+#endif
+        );
         tmp_res[i] += 1LL<<(K-1);
-        dcf_res_v = evaluate(tmp_res[i], K,m_playerno);
+        dcf_res_v = evaluate(tmp_res[i], K,m_playerno
+#ifdef SECKNN_STAGE_BENCH
+                , fresh ? &fresh[i] : nullptr
+#endif
+        );
         auto size = dcf_res_u.get_mpz_t()->_mp_size;
         mpn_copyi((mp_limb_t*)dcf_u.get_ptr(), dcf_res_u.get_mpz_t()->_mp_d, abs(size));
         if(size < 0)
@@ -1131,6 +1158,11 @@ void KNN_party_base::mul_additive(Z2<K>x1,Z2<K>x2,Z2<K>&res)
 
 void KNN_party_base::mul_vector_additive( vector<Z2<K>>v1 , vector<Z2<K>>v2 , vector<Z2<K>>&res , bool double_res)
 {
+#ifdef SECKNN_STAGE_BENCH
+    if (KonaTable3::active)
+        return KonaTable3::multiply(v1.size(), [&](size_t i) { return v1[i]; },
+                [&](size_t i) { return v2[i % v2.size()]; }, res, player);
+#endif
     if(double_res)
     {
         assert(v1.size()==v2.size()*2&&v1.size()==res.size());
@@ -1230,11 +1262,21 @@ Z2<K> KNN_party_base::secure_compare(Z2<K>x1,Z2<K>x2,bool greater_than)//x1>x2--
 {
     // cout<<x1<<" "<<x2<<endl;
     bigint r_tmp;
-    fstream r;
-    r.open("Player-Data/2-fss/r" + to_string(m_playerno), ios::in);
-    r >> r_tmp;
-    r.close();
+#ifdef SECKNN_STAGE_BENCH
+    const auto* fresh = KonaDealerDcf::active ? KonaDealerDcf::active->take(1) : nullptr;
+    if (!fresh)
+#endif
+    {
+        fstream r;
+        r.open("Player-Data/2-fss/r" + to_string(m_playerno), ios::in);
+        r >> r_tmp;
+        r.close();
+    }
     SignedZ2<K>alpha_share=(SignedZ2<K>)r_tmp;
+#ifdef SECKNN_STAGE_BENCH
+    if (fresh)
+        alpha_share = SignedZ2<K>(fresh->mask_share);
+#endif
     SignedZ2<K>revealed=SignedZ2<K>(x2)-SignedZ2<K>(x1)+alpha_share;
     if(greater_than==false){
         revealed=SignedZ2<K>(x1)-SignedZ2<K>(x2)+alpha_share;
@@ -1254,9 +1296,17 @@ Z2<K> KNN_party_base::secure_compare(Z2<K>x1,Z2<K>x2,bool greater_than)//x1>x2--
 
     bigint dcf_res_u, dcf_res_v, dcf_res, dcf_res_reveal;
     SignedZ2<K> dcf_u,dcf_v;
-    dcf_res_u = evaluate(revealed, K,m_playerno);
+    dcf_res_u = evaluate(revealed, K,m_playerno
+#ifdef SECKNN_STAGE_BENCH
+            , fresh
+#endif
+    );
     revealed += 1LL<<(K-1);
-    dcf_res_v = evaluate(revealed, K,m_playerno);
+    dcf_res_v = evaluate(revealed, K,m_playerno
+#ifdef SECKNN_STAGE_BENCH
+            , fresh
+#endif
+    );
     auto size = dcf_res_u.get_mpz_t()->_mp_size;
     mpn_copyi((mp_limb_t*)dcf_u.get_ptr(), dcf_res_u.get_mpz_t()->_mp_d, abs(size));
     if(size < 0)
@@ -1284,12 +1334,30 @@ void KNN_party_SecKNN::compute_ESD_for_one_query(int idx_of_test)
         m_ESD_vec.resize(num_train_data);
     vector< vector<Z2<K> > >Z(num_train_data , vector<Z2<K>>(num_features,Z2<K>(0)) );
     Z2<K>r(0),r_square(0),tmp(0);//默认赋值为0
+#ifdef SECKNN_STAGE_BENCH
+    vector<vector<Z2<K>>> masks, squares;
+    if (KonaTable3::active)
+    {
+        masks = Z;
+        squares = Z;
+        for (int i = 0; i < num_train_data; ++i)
+            for (int j = 0; j < num_features; ++j)
+            {
+                masks[i][j] = KonaTable3::active->next_distance();
+                squares[i][j] = KonaTable3::active->next_distance();
+            }
+    }
+#endif
 
     octetStream send_os,receive_os;
     for(int i=0;i<num_train_data;i++)
     {
         for(int j=0;j<num_features;j++)
         {
+#ifdef SECKNN_STAGE_BENCH
+            if (KonaTable3::active)
+                r = masks[i][j];
+#endif
             Z[i][j]=m_train_additive_share_vec[i][j]-m_test_additive_share_vec[idx_of_test][j]+r;
             Z[i][j].pack(send_os);
         }
@@ -1317,6 +1385,13 @@ void KNN_party_SecKNN::compute_ESD_for_one_query(int idx_of_test)
         for(int j=0;j<num_features;j++)
         {
 
+#ifdef SECKNN_STAGE_BENCH
+            if (KonaTable3::active)
+            {
+                r = masks[i][j];
+                r_square = squares[i][j];
+            }
+#endif
             tmp=tmp- Z2<K>(2)*Z[i][j]*r + r_square;
             if(m_playerno)tmp=tmp+Z[i][j]*Z[i][j];
         }
@@ -1758,17 +1833,34 @@ void gen_fake_dcf(int beta, int n)
     return;
 }
 
-bigint evaluate(Z2<K> x, int n,int playerID)
+bigint evaluate(Z2<K> x, int n,int playerID
+#ifdef SECKNN_STAGE_BENCH
+        , const KonaDealerDcf::Key* fresh
+#endif
+)
 {
     call_evaluate_time++;
     auto start = std::chrono::high_resolution_clock::now();
 
-    fstream k_in;
+    fstream legacy_file;
+#ifdef SECKNN_STAGE_BENCH
+    stringstream fresh_key;
+    if (fresh)
+        KonaDealerDcf::write_evaluator_key(fresh_key, *fresh);
+    else
+#endif
+        legacy_file.open("Player-Data/2-fss/k" + to_string(playerID), ios::in);
+#ifdef SECKNN_STAGE_BENCH
+    istream& k_in = fresh ? static_cast<istream&>(fresh_key) : legacy_file;
+    const int depth = fresh ? n : n - 1;
+#else
+    istream& k_in = legacy_file;
+    const int depth = n - 1;
+#endif
     PRNG prng;
     int b = playerID, xi;
     // Here represents the bytes that bigint will consume, the default number is 16, if the MAX_N_BITS is bigger than 128, then we should change.
     int lambda_bytes = 16;
-    k_in.open("Player-Data/2-fss/k" + to_string(playerID), ios::in);
     octet seed[lambda_bytes], tmp_seed[lambda_bytes];
     // r is the random value generate by GEN
     bigint s_hat[2], v_hat[2], t_hat[2], s[2], v[2], t[2], scw, vcw, tcw[2], convert[2], cw, tmp_t, tmp_v, tmp_out;
@@ -1776,7 +1868,7 @@ bigint evaluate(Z2<K> x, int n,int playerID)
     bytesFromBigint(&seed[0], tmp_t, lambda_bytes);
     tmp_t = b;
     tmp_v = 0;
-    for(int i = 0; i < n - 1; i++){
+    for(int i = 0; i < depth; i++){
         xi = x.get_bit(n - i - 1);
         bigintFromBytes(tmp_out, &seed[0], lambda_bytes);
         k_in >> scw >> vcw >> tcw[0] >> tcw[1];
@@ -1799,7 +1891,6 @@ bigint evaluate(Z2<K> x, int n,int playerID)
         tmp_t = t[xi];
     }
     k_in >> cw;
-    k_in.close();
     prng.SetSeed(seed);
     prng.get(convert[0], n);
     tmp_v = tmp_v + b * (-1) * (convert[0] + tmp_t * cw) + (1^b) * (convert[0] + tmp_t * cw);

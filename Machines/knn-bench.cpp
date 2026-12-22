@@ -17,6 +17,7 @@
 #include "Tools/TimerWithComm.h"
 #include "Math/FixedVec.h"
 #include "Machines/kona-bench-affinity.hpp"
+#include "offline-online-exp/table3-session.hpp"
 #include "Machines/kona-bench-config.hpp"
 #include "ConstantPP/data-loader.hpp"
 #include <iomanip>
@@ -45,6 +46,7 @@
 #include <cctype>
 #include <set>
 #include "Machines/kona-nhss-cong-pipeline.hpp"
+#include "offline-online-exp/table3-extra-material.hpp"
 
 namespace secknn_native {
 #define SECKNN_STAGE_BENCH
@@ -425,13 +427,15 @@ void barrier(RealTwoPartyPlayer* player)
     else { player->receive(receive); player->send(send); }
 }
 void print_phase(const char* name, double ms, std::uint64_t bytes,
-        std::uint64_t rounds, std::uint64_t theoretical)
+        std::uint64_t rounds, std::uint64_t theoretical,
+        std::uint64_t dcf_calls = 0, double dcf_ms = 0)
 {
     if (rounds % 2) throw runtime_error("non-paired communication in ConstantPP stage");
     cout << "BENCH_PHASE phase=" << name << " party=" << playerno << " trial=1"
          << " online_ms=" << ms << " sent_bytes=" << bytes
          << " transport_actions=" << rounds << " exchange_rounds=" << rounds / 2
-         << " theoretical_rounds=" << theoretical << '\n';
+         << " theoretical_rounds=" << theoretical
+         << " dcf_evaluate_calls=" << dcf_calls << " dcf_evaluate_ms=" << dcf_ms << '\n';
 }
 
 } // namespace
@@ -468,7 +472,8 @@ int run(int argc, const char** argv)
          << "metrics_version=reference-online-v1\nparty=" << playerno
          << "\ndataset=" << dataset_name << "\ndataset_path=" << dataset_path
          << "\nnetwork_env=" << network_profile
-         << "\nbackend=constantpp-batch+kona-dcf\nmaterial_mode=existing-deterministic-test-material\n";
+         << "\nbackend=constantpp-batch+kona-dcf\nmaterial_mode="
+         << (KonaTable3::active ? "fresh-trusted-dealer" : "existing-deterministic-test-material") << '\n';
 
 
     if (options.vote_only)
@@ -525,8 +530,13 @@ int run(int argc, const char** argv)
     }
 
     const auto setup_start = std::chrono::steady_clock::now();
-    const auto query_share = make_share(dataset.query, playerno, 7000);
-    const auto database_share = make_database_share(dataset.database, playerno);
+    KonaTable3::AdditiveInputs submitted;
+    if (KonaTable3::active)
+        submitted = KonaTable3::receive_additive(dataset.database.size(), dataset.num_features);
+    const auto query_share = KonaTable3::active ? std::move(submitted.query) :
+            make_share(dataset.query, playerno, 7000);
+    const auto database_share = KonaTable3::active ? std::move(submitted.database) :
+            make_database_share(dataset.database, playerno);
     const auto ed_material = make_ed_material(playerno);
 
     if (options.distance_only)
@@ -689,11 +699,11 @@ int run(int argc, const char** argv)
         return correct ? 0 : 1;
     }
 
-    const auto label_share = make_share(dataset.labels, playerno, 9000);
-    const auto shuffle_material =
-            make_identity_shuffle_material(
-                    playerno,
-                    dataset.database.size());
+    const auto label_share = KonaTable3::active ? std::move(submitted.labels) :
+            make_share(dataset.labels, playerno, 9000);
+    const auto shuffle_material = KonaTable3::active ?
+            KonaTable3::receive_shuffle(dataset.database.size()) :
+            make_identity_shuffle_material(playerno, dataset.database.size());
     const auto bcom_plan =
             ConstantPP::make_sec_bcom_upper_triangle_plan(
                     dataset.database.size());
@@ -705,7 +715,16 @@ int run(int argc, const char** argv)
     const auto dcf_init_end = std::chrono::steady_clock::now();
     const auto secmax_setup_start = std::chrono::steady_clock::now();
     std::unique_ptr<ConstantPP::SecMaxLocalFssL2> secmax_l2;
-    if (options.secmax_mode == "paper-local-l2")
+    if (KonaTable3::active)
+    {
+        if (options.secmax_mode != "paper-local-l2")
+            throw runtime_error("dealer ConstantPP requires paper-local-l2");
+        auto& material = KonaTable3::active->auxiliary();
+        const auto key = KonaDealerDcf::unpack(material);
+        const auto alpha = material.get<ConstantPP::Ring>();
+        secmax_l2 = std::make_unique<ConstantPP::SecMaxLocalFssL2>(playerno, options.k, key, alpha);
+    }
+    else if (options.secmax_mode == "paper-local-l2")
         secmax_l2.reset(new ConstantPP::SecMaxLocalFssL2(playerno, options.k));
     const auto secmax_setup_end = std::chrono::steady_clock::now();
     ConstantPP::ProtocolStats protocol_stats;
@@ -734,6 +753,8 @@ int run(int argc, const char** argv)
                     secmax_l2.get());
     const auto protocol_end = std::chrono::steady_clock::now();
     const auto outer_delta = player->total_comm() - outer_comm_before;
+    if (KonaTable3::active)
+        KonaTable3::active->finish(result_share);
     // Deferred stage accounting is intentionally after the outer end snapshot.
     ConstantPP::finalize_sec_kc_batch_stats(trace, kc_stats);
     const auto outer_actions = actions(outer_delta);
@@ -746,11 +767,11 @@ int run(int argc, const char** argv)
             kc_stats.online.transport_rounds == outer_actions && outer_actions % 2 == 0;
 
 
-    const auto revealed_label =
+    const auto revealed_label = KonaTable3::active ? 0 :
             reveal_to_p0(player, playerno, result_share);
 
-    bool ok = accounting_ok;
-    if (playerno == 0)
+    bool ok = accounting_ok && kc_stats.distance_count == dataset.database.size();
+    if (!KonaTable3::active && playerno == 0)
     {
         ok = ok && revealed_label == expected_label &&
              kc_stats.distance_count == dataset.database.size();
@@ -758,7 +779,7 @@ int run(int argc, const char** argv)
         ring(ok ? 1 : 0).pack(status);
         player->send(status);
     }
-    else
+    else if (!KonaTable3::active)
     {
         octetStream status;
         player->receive(status);
@@ -771,12 +792,14 @@ int run(int argc, const char** argv)
         for (const auto& phase : {std::make_pair("distance", &kc_stats.distance),
                 std::make_pair("topk", &kc_stats.topk), std::make_pair("vote", &kc_stats.vote)})
             print_phase(phase.first, phase.second->online_ms, phase.second->sent_bytes,
-                    phase.second->transport_rounds, phase.second->logical_rounds);
+                    phase.second->transport_rounds, phase.second->logical_rounds,
+                    phase.second->dcf_evaluate_calls, phase.second->dcf_evaluate_ms);
         print_phase("online_other", elapsed_ms(protocol_start, protocol_end) - kc_stats.online.online_ms,
                 outer_delta.sent - kc_stats.online.sent_bytes,
                 outer_actions - kc_stats.online.transport_rounds, 0);
         print_phase("knn_online", elapsed_ms(protocol_start, protocol_end),
-                outer_delta.sent, outer_actions, protocol_stats.logical_rounds);
+                outer_delta.sent, outer_actions, protocol_stats.logical_rounds,
+                kc_stats.online.dcf_evaluate_calls, kc_stats.online.dcf_evaluate_ms);
         cout << "secmax_mode=" << options.secmax_mode << '\n'
              << "secmax_security=" << (secmax_l2 ? "NOT_PROVIDED_PERFORMANCE_ONLY" : "EXISTING_L2_TEST_SETTINGS") << '\n'
              << "secmax_rank_sent_bytes=" << rank_delta.sent << '\n'
@@ -805,7 +828,7 @@ int run(int argc, const char** argv)
         cout << "vote_max_compare_pairs=" << kc_stats.max.bcom.dcf_compare_pairs << endl;
         cout << "vote_secure_mul_pairs=" << kc_stats.max.secure_mul_pairs << endl;
         cout << "chunk_limit=" << KonaBenchConfig::dcf_chunk() << "\nstructural_depth=NOT_APPLICABLE\n";
-        if (playerno == 0) cout << "revealed_label=" << revealed_label << endl;
+        if (playerno == 0 && !KonaTable3::active) cout << "revealed_label=" << revealed_label << endl;
         cout << "expected_label=" << expected_label << endl;
         cout << "query_label=" << dataset.query_label << endl;
         cout << "timer_scope=shares_ready_to_result_share_ready" << endl;
@@ -1006,7 +1029,9 @@ int run(int argc,const char** argv) {
         party.top_1(shares,size,minimum);
     };
     party.m_ESD_vec.resize(n);
-    if(scope=="distance"||scope=="full"){
+    if (KonaTable3::active)
+        KonaTable3::provision_sec_knn(party, n, d);
+    else if(scope=="distance"||scope=="full"){
         // Keep original samples for reference; prepare offline inputs locally.
         if(playerno==0)for(size_t i=0;i<n;++i){
             auto* s=new Sample(d);s->label=data.labels[i];
@@ -1049,8 +1074,8 @@ int run(int argc,const char** argv) {
         <<"\nquery_count=1\nk="<<k_const<<"\nnetwork_env="<<network
         <<"\nbackend=original-secknn-scalar\ntopk_mode="<<topk_mode<<"\nscope="<<scope
         <<"\nalgorithm_identity=secknn-native-serial-scan\nselection_schedule=scan-i-against-last\ntie_rule=strict-comparison-no-swap-on-equality"
-        <<"\nmaterial_mode=original-zero-auxiliary-test-settings"
-        <<"\ninput_preparation="<<(scope=="distance"||scope=="full"?"local-deterministic-additive-input-shares":"plaintext-arcene-distances-to-deterministic-test-shares")
+        <<"\nmaterial_mode="<<(KonaTable3::active?"fresh-trusted-dealer":"original-zero-auxiliary-test-settings")
+        <<"\ninput_preparation="<<(KonaTable3::active?"client-socket":scope=="distance"||scope=="full"?"local-deterministic-additive-input-shares":"plaintext-arcene-distances-to-deterministic-test-shares")
         <<"\nsetup_ms="<<setup_ms<<"\ncore_exclusivity=NOT_VERIFIED\n";
     if(scope=="checkpoint-vote"){
         // Only boundary snapshots interrupt selection. Already selected suffix
@@ -1144,6 +1169,8 @@ int run(int argc,const char** argv) {
     // Independent outer end, before summaries, reconstruction or validation.
     const auto end_time=Clock::now();
     auto end=snap();end.time=end_time;
+    if (KonaTable3::active)
+        KonaTable3::active->finish(result);
     const uint64_t comparisons=uint64_t(k_const)*n-uint64_t(k_const)*(k_const+1)/2;
     const uint64_t vote_bytes=24ULL*k_const*k_const+72ULL*(k_const-1);
     const auto delta=end.comm-start.comm;
@@ -1159,11 +1186,15 @@ int run(int argc,const char** argv) {
             (max_end.comm-topk_end.comm).sent==vote_bytes &&
             actions(delta)==4*topk_layers(n,k_const)+4+4*network_layers(k_const)+2*(scope=="full") &&
             uint64_t(end.calls-start.calls)==2*(comparisons+uint64_t(k_const)*k_const+k_const-1);
+        correct=true; // Table 3 opens only at the client.
+        if (!KonaTable3::active)
+        {
         correct=open_for_validation({result})[0]==expected;
         vector<Z2<K>> selected_labels;
         for(int i=0;i<k_const;++i)selected_labels.push_back(party.m_ESD_vec[n-1-i][1]);
         const auto clear_labels=open_for_validation(selected_labels);
         for(int i=0;i<k_const;++i)correct=correct&&clear_labels[i]==reference[n-1-i][1];
+        }
         phase("topk",selection_begin,topk_end,2*topk_layers(n,k_const));
         phase("vote_frequency",topk_end,frequency_end,2);
         phase("vote_max",frequency_end,max_end,2*network_layers(k_const));
@@ -1399,7 +1430,9 @@ int run(int argc,const char** argv) {
     party.start_networking(opt);
     std::unique_ptr<RealTwoPartyPlayer> connection(party.m_player);
     party.m_ESD_vec.resize(n);
-    if(scope=="distance"||scope=="full"){
+    if (KonaTable3::active)
+        KonaTable3::provision_kona(party, n, d);
+    else if(scope=="distance"||scope=="full"){
         // Reuse the original real input-sharing path outside online timing.
         if(playerno==0)for(size_t i=0;i<n;++i){
             auto* s=new Sample(d);s->label=data.labels[i];
@@ -1441,8 +1474,8 @@ int run(int argc,const char** argv) {
         <<"party="<<playerno<<"\ndataset="<<path<<"\ntrain_count="<<n<<"\nfeatures="<<d
         <<"\nquery_count=1\nk="<<k_const<<"\nnetwork_env="<<network
         <<"\nbackend="<<(optimized?"kona-batched-cached-dcf":"original-kona")<<"\nkona_backend="<<implementation<<"\nscope="<<scope
-        <<"\nmaterial_mode=original-zero-auxiliary-test-settings"
-        <<"\ninput_preparation="<<(scope=="distance"||scope=="full"?(optimized?"local-zero-auxiliary-aby2-inputs":"original-real-sharing"):"plaintext-dataset-distances-to-deterministic-test-shares")
+        <<"\nmaterial_mode="<<(KonaTable3::active?"fresh-trusted-dealer":"original-zero-auxiliary-test-settings")
+        <<"\ninput_preparation="<<(KonaTable3::active?"client-socket":scope=="distance"||scope=="full"?(optimized?"local-zero-auxiliary-aby2-inputs":"original-real-sharing"):"plaintext-dataset-distances-to-deterministic-test-shares")
         <<"\nsetup_ms="<<setup_ms<<"\ncore_exclusivity=NOT_VERIFIED\n";
     if(scope=="topk-only"){
         // Ready distance/label shares and cached network plans. Measure only
@@ -1574,6 +1607,8 @@ int run(int argc,const char** argv) {
     // Independent outer end, before summaries, reconstruction or validation.
     const auto end_time=Clock::now();
     auto end=snap();end.time=end_time;
+    if (KonaTable3::active)
+        KonaTable3::active->finish(result);
     const uint64_t comparisons=uint64_t(k_const)*n-uint64_t(k_const)*(k_const+1)/2;
     const uint64_t vote_bytes=24ULL*k_const*k_const+72ULL*(k_const-1);
     const auto delta=end.comm-start.comm;
@@ -1589,6 +1624,9 @@ int run(int argc,const char** argv) {
             (max_end.comm-topk_end.comm).sent==vote_bytes &&
             actions(delta)==2*(selected_rounds+frequency_rounds+max_rounds) &&
             uint64_t(end.calls-start.calls)==2*(comparisons+uint64_t(k_const)*k_const+k_const-1);
+        correct=true; // Table 3 opens only at the client.
+        if (!KonaTable3::active)
+        {
         correct=open_for_validation({result})[0]==expected;
         if(optimized){
             vector<Z2<K>> selected_check;
@@ -1596,6 +1634,7 @@ int run(int argc,const char** argv) {
             const auto clear=open_for_validation(selected_check);bool topk_ok=true;
             for(int i=0;i<k_const;++i)topk_ok=topk_ok&&clear[2*i]==reference[n-1-i][0]&&clear[2*i+1]==reference[n-1-i][1];
             correct=correct&&topk_ok;cout<<"topk_share_check="<<(topk_ok?"PASS":"FAIL")<<'\n';
+        }
         }
         phase("topk",selection_begin,topk_end,2*topk_layers(n,k_const));
         phase("vote_frequency",topk_end,frequency_end,2);
@@ -3010,6 +3049,9 @@ int run(int argc, const char** argv, const string& layout_flag, const string& la
     distance_party->m_player=player;distance_party->num_train_data=n;
     distance_party->num_features=data.num_features;distance_party->num_test_data=1;
     distance_party->m_ESD_vec.resize(n);
+    if (KonaTable3::active)
+        KonaTable3::provision_kona(*distance_party, n, data.num_features);
+    else {
     if(playerno==0){
         for(int i=0;i<n;++i){auto* sample=new kona_native::Sample(data.num_features);
             sample->label=data.labels[i];for(size_t j=0;j<data.num_features;++j)sample->features[j]=data.database[i][j];
@@ -3018,6 +3060,7 @@ int run(int argc, const char** argv, const string& layout_flag, const string& la
         for(size_t j=0;j<data.num_features;++j)sample->features[j]=data.query[j];
         distance_party->m_test.push_back(sample);}
     distance_party->fake_load_triples();kona_engine::prepare_local_aby2_inputs(*distance_party,data);
+    }
     }
     using hybrid_shared_engine::SharedMetric;using hybrid_shared_engine::measure_shared;
     using hybrid_shared_engine::print_shared_phase;
@@ -3058,6 +3101,8 @@ int run(int argc, const char** argv, const string& layout_flag, const string& la
     if (!pure_topk)
         vote=measure_shared(player,dcf,[&]{winner=KonaMaskVote::vote_dcf_optimized<64>(output.candidates,output.mask,vote_labels,player,dcf,output.mask.empty(),&vote_shape,k);});
     const auto t1=chrono::steady_clock::now();const auto c1=player->total_comm();
+    if (KonaTable3::active)
+        KonaTable3::active->finish(winner);
     // All detailed accounting is deferred until the independent full end.
     using Backend=KonaReducedDepthHybrid::Backend;
     bool batch_accounting=true;
@@ -3108,8 +3153,10 @@ int run(int argc, const char** argv, const string& layout_flag, const string& la
     total.dcf_ms=dist.dcf_ms+topk.dcf_ms+vote.dcf_ms;
     const auto other=remainder(total,hybrid_shared_engine::add_metric(
             hybrid_shared_engine::add_metric(dist,topk),vote));
-    const auto opened=reveal_pairs(output.candidates,player);vector<RevealedPair> chosen;
     bool valid=true;
+    if (!KonaTable3::active)
+    {
+    const auto opened=reveal_pairs(output.candidates,player);vector<RevealedPair> chosen;
     if(output.mask.empty())chosen=opened;
     else
     {
@@ -3154,6 +3201,7 @@ int run(int argc, const char** argv, const string& layout_flag, const string& la
                 valid &= local[i].value == actual[i].value;
             start += source.keep;
         }
+    }
     }
     auto local_only=[](const SharedMetric& metric) {
         return metric.comm.sent_bytes==0&&metric.comm.transport_events==0&&
@@ -3294,7 +3342,16 @@ int run(int argc,const char** argv) {
 
     vector<KonaNhssCongPipeline::RecordShare> database;
     vector<KonaNhss::QueryShare> query;KonaNhss::KeyPair keys;
-    if(scope!="topk-vote") {
+    if (KonaTable3::active)
+    {
+        if (lambda != KonaTable3::nhss_lambda)
+            throw runtime_error("dealer NHSS lambda does not match the benchmark");
+        size_t words = 0;
+        for (const auto& layer : plan.layers)
+            words += 187 * ((layer.size() / 2 + 63) / 64);
+        KonaTable3::receive_nhss(n, data.num_features, words, database, query, keys.pub);
+    }
+    else if(scope!="topk-vote") {
         // Existing deterministic dealer/client setup, outside online time.
         // Reuses NHSS implementation/security limits, no plaintext distance substitution.
         keys=KonaNhss::keygen(lambda,20260829UL);gmp_randclass rng(gmp_randinit_mt);rng.seed(20260830UL);
@@ -3335,7 +3392,10 @@ int run(int argc,const char** argv) {
         maximum=measure_shared(player,dcf,[&]{winner=KonaMaskVote::winner_from_counts_with_dcf<64>(std::move(counts),player,dcf);});
     }
     const auto t1=chrono::steady_clock::now();const auto c1=player->total_comm();
+    if (KonaTable3::active)
+        KonaTable3::active->finish(winner);
     total.comm=matrix_engine::phase_delta(t0,t1,c0,c1);total.dcf_calls=dist.dcf_calls+topk.dcf_calls+freq.dcf_calls+maximum.dcf_calls;
+    total.dcf_ms=dist.dcf_ms+topk.dcf_ms+freq.dcf_ms+maximum.dcf_ms;
     other.comm=total.comm;
     for(auto* m:{&dist,&topk,&freq,&maximum}){
         other.comm.total_seconds-=m->comm.total_seconds;other.comm.sent_bytes-=m->comm.sent_bytes;
@@ -3345,10 +3405,10 @@ int run(int argc,const char** argv) {
     freq.comparators=2*size_t(domain)*size_t(k);freq.dcf=freq.comparators;
     maximum.comparators=domain-1;maximum.dcf=maximum.comparators;
     bool valid=true;
-    if(scope=="distance") {
+    if(!KonaTable3::active && scope=="distance") {
         const auto opened=matrix_engine::reveal_pairs(wires,player);
         for(size_t i=0;i<n;++i)valid=valid&&opened[i].value==expected[i]&&opened[i].label==data.labels[i];
-    }else {
+    }else if (!KonaTable3::active) {
         const auto opened=matrix_engine::reveal_pairs(selected,player);auto sorted=expected;sort(sorted.begin(),sorted.end());
         vector<size_t> histogram(domain,0);multiset<pair<uint64_t,uint64_t>> available;
         for(size_t i=0;i<n;++i)available.insert({expected[i],data.labels[i]});
@@ -3367,7 +3427,7 @@ int run(int argc,const char** argv) {
     cout<<fixed<<setprecision(9)<<"party="<<party<<"\ndataset="<<path<<"\ntrain_count="<<n<<"\nfeatures="<<data.num_features
         <<"\nquery_count=1\nk="<<k<<"\nnetwork_env="<<profile<<"\nbackend=nhss+cong+rotated-msb+dcf-vote"
         <<"\nnetwork_comparator=rotated-msb-all-layers\nvote_comparator=batched-dcf"
-        <<"\nmaterial_mode=existing-deterministic-NHSS-and-L2"
+        <<"\nmaterial_mode="<<(KonaTable3::active?"fresh-trusted-dealer":"existing-deterministic-NHSS-and-L2")
         <<"\nsetup_ms="<<chrono::duration<double,milli>(t0-setup_start).count()
         <<"\nfull_knn_measured="<<(scope=="full")<<"\nknn_online_e2e_ms="<<(scope=="full"?"SEE_BENCH_PHASE":"NOT_IN_SCOPE")
         <<"\ninput_preparation="<<(scope=="topk-vote"?"plaintext_distance_fixture":"NHSS_offline_shares")
@@ -3395,14 +3455,24 @@ int main(int argc,char** argv) {
     try{
         string scheme,scope="full",dataset,layout_flag,layout_value,prepared_prefix;vector<string> args;
         hybrid_full_engine::Options partition;
+        int dealer_port = 0;
         for(int i=1;i<argc;++i){string a=argv[i];
             if(a=="--help"||a=="-?"){
                 cout<<"knn-bench.x --scheme constantpp|secknn|kona|hybrid|shao --scope full|distance|checkpoints|shared|pre-vote|topk|terminal|vote [options]\n"
-                    <<"Hybrid/Kona batched-dcf: --chunking off|on (default off)\nCommon: -p 0|1 -pn PORT --dataset PATH --k K --ks 1,2,3,5,20,100 --network-profile lan|wan\n"
+                    <<"Formal benchmarks: --chunking off|on (default off)\nCommon: -p 0|1 -pn PORT --dataset PATH --k K --ks 1,2,3,5,20,100 --network-profile lan|wan\n"
                     <<"Formal Hybrid also supports --network-profile super-dc|mid-lan|mid-wan.\n"
                     <<"Hybrid/topk with --prepared-distances PREFIX measures Top-k only.\n"
                     <<"--partition-rule legacy|depth-cost, --model-latency-ms MS --model-bandwidth-Bms BYTES_PER_MS, --plan-only.\n"
                     <<"full measures real continuous distance+Top-k+vote; checkpoints/shared retain explicit staged/composed semantics.\n";return 0;}
+            if (a == "--table3-client-port")
+            {
+                if (dealer_port || ++i >= argc)
+                    throw runtime_error("supply one --table3-client-port");
+                dealer_port = stoi(argv[i]);
+                if (dealer_port < 1024 || dealer_port > 65535)
+                    throw runtime_error("invalid Table 3 client port");
+                continue;
+            }
             if (a == "--partition-rule" || a == "--model-latency-ms" || a == "--model-bandwidth-Bms")
             {
                 string& value = a == "--partition-rule" ? partition.rule :
@@ -3473,11 +3543,10 @@ int main(int argc,char** argv) {
         const bool kona_batched=scheme=="kona" && requested_kona_backend+1!=args.end() &&
             *(requested_kona_backend+1)=="batched-dcf";
         bool chunking = scheme=="hybrid" ? bool(KonaBenchConfig::MATRIX_CHUNKING) :
-            kona_batched ? bool(KonaBenchConfig::KONA_CHUNKING) : true;
+            kona_batched ? bool(KonaBenchConfig::KONA_CHUNKING) : bool(KonaBenchConfig::FORMAL_CHUNKING);
         bool chunking_seen = false;
         for (size_t i=0;i<args.size();) {
             if (args[i]!="--chunking") { ++i; continue; }
-            if (scheme!="hybrid" && !kona_batched) throw runtime_error("--chunking requires hybrid or kona/batched-dcf");
             if (i+1>=args.size() || (args[i+1]!="on" && args[i+1]!="off"))
                 throw runtime_error("--chunking requires on or off");
             if (chunking_seen) throw runtime_error("duplicate --chunking");
@@ -3503,6 +3572,15 @@ int main(int argc,char** argv) {
                 backend_arg+1==args.end() || *(backend_arg+1)!="batched-dcf");
         cout<<"independent_exchange_transport="<<(native_kona_control?
                 "native-kona-control":"framed-full-duplex-v1")<<'\n';
+        std::unique_ptr<KonaTable3::Session> dealer;
+        if (dealer_port)
+        {
+            if (chunking || scope != "full" ||
+                    (scheme != "secknn" && !kona_batched && scheme != "hybrid" &&
+                     scheme != "constantpp" && scheme != "shao"))
+                throw runtime_error("dealer mode requires a supported full scheme with chunking off");
+            dealer = std::make_unique<KonaTable3::Session>(dealer_port, party);
+        }
         if(scheme=="constantpp"){
             if(scope=="distance")args.push_back("--distance-only");
             else if(scope=="pre-vote")args.push_back("--pre-vote-only");

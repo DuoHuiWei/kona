@@ -141,12 +141,14 @@ inline Share64 u64_to_z2(uint64_t x)
     return Share64(static_cast<mp_limb_t>(x));
 }
 
-inline uint64_t random_u64(gmp_randclass& rng)
+template<class Random>
+inline uint64_t random_u64(Random& rng)
 {
     return u64_from_mpz_mod_2_64(rng.get_z_bits(64));
 }
 
-inline mpz_class random_unit_mod(const mpz_class& N, gmp_randclass& rng)
+template<class Random>
+inline mpz_class random_unit_mod(const mpz_class& N, Random& rng)
 {
     mpz_class x, gcd;
     do
@@ -196,14 +198,11 @@ inline mpz_class powm_signed(const mpz_class& base,
  *   sk=e in Z_N^*,
  *   pk=g^e mod N^2.
  */
-inline KeyPair keygen(unsigned lambda = 1024,
-                      unsigned long seed = 0x4b4f4e41UL)
+template<class Random>
+inline KeyPair keygen_with_random(unsigned lambda, Random& rng)
 {
     if (lambda < 128)
         throw std::runtime_error("NHSS: lambda is unreasonably small");
-
-    gmp_randclass rng(gmp_randinit_mt);
-    rng.seed(seed);
 
     mpz_class candidate;
     mpz_class N;
@@ -236,6 +235,13 @@ inline KeyPair keygen(unsigned lambda = 1024,
     return kp;
 }
 
+inline KeyPair keygen(unsigned lambda = 1024, unsigned long seed = 0x4b4f4e41UL)
+{
+    gmp_randclass rng(gmp_randinit_mt);
+    rng.seed(seed);
+    return keygen_with_random(lambda, rng);
+}
+
 /*
  * NHSS.Share(x, sk), with x1 - x0 = x and s1 - s0 = e*x.
  *
@@ -243,9 +249,10 @@ inline KeyPair keygen(unsigned lambda = 1024,
  * ambiguity.  This is stricter than the paper's half-domain statement but
  * is convenient for the KNN benchmark path.
  */
+template<class Random>
 inline SharedDataPair share_data(uint64_t x,
                                  const SecretKey& sk,
-                                 gmp_randclass& rng)
+                                 Random& rng)
 {
     if (x > 0xffffffffULL)
         throw std::runtime_error(
@@ -283,9 +290,10 @@ inline SharedDataPair share_data(uint64_t x,
  * NHSS.TokenGen(y, pk):
  *   [[y]] = (g^r, pk^r (1+N)^y) mod N^2.
  */
+template<class Random>
 inline Token token_gen(uint64_t y,
                        const PublicKey& pub,
-                       gmp_randclass& rng)
+                       Random& rng)
 {
     const mpz_class r = rng.get_z_range(pub.N);
     Token t;
@@ -299,9 +307,10 @@ inline Token token_gen(uint64_t y,
     return t;
 }
 
+template<class Random>
 inline SharedQueryPair share_query(uint64_t y,
                                    const PublicKey& pub,
-                                   gmp_randclass& rng)
+                                   Random& rng)
 {
     if (y > 0xffffffffULL)
         throw std::runtime_error(

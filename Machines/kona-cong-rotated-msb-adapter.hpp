@@ -100,10 +100,10 @@ inline PreparedPlan prepare_plan(int n,int k) {
 template<int K,class Observer>
 void execute_prepared(std::vector<SharePair<K>>& shares,const PreparedPlan& plan,
         bool min_k,RealTwoPartyPlayer* player,Observer observe,
-        size_t batch_size=KonaShareConversion::KONA_DEFAULT_BATCH_CHUNK)
+        size_t batch_size=KonaBenchConfig::mul_chunk())
 {
-    if(!batch_size)batch_size=KonaShareConversion::KONA_DEFAULT_BATCH_CHUNK;
-    batch_size=std::min(batch_size,KonaShareConversion::KONA_DEFAULT_BATCH_CHUNK);
+    const auto limit = KonaBenchConfig::mul_chunk();
+    batch_size = batch_size ? std::min(batch_size, limit) : limit;
     for(size_t layer=0;layer<plan.layers.size();++layer) {
         const auto& idx=plan.layers[layer];const size_t pairs=idx.size()/2;
         for(size_t offset=0;offset<pairs;offset+=batch_size) {

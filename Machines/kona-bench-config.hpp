@@ -12,8 +12,9 @@ constexpr std::size_t DCF_CHUNK = 16384;
 constexpr std::size_t MUL_CHUNK = 16384;
 constexpr std::size_t KONA_CHUNKING = 0; // cached/batched DCF performance path
 constexpr std::size_t MATRIX_CHUNKING = 0; // 0=whole batch, 1=bounded
+constexpr std::size_t FORMAL_CHUNKING = 0; // Other schemes in knn-bench.x
 // Runtime override is scoped to explicitly opted-in experiment processes.
-// Other schemes retain the historical constants above. INT_MAX also respects
+// Standalone components retain the historical limits above. INT_MAX respects
 // Compare64's signed indexing; supported vectors must fit that index range.
 inline bool& chunking_enabled() { static thread_local bool enabled = true; return enabled; }
 inline std::size_t dcf_chunk() { return chunking_enabled() ? DCF_CHUNK : std::numeric_limits<int>::max(); }

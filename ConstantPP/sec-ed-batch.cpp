@@ -3,6 +3,7 @@
 #include <stdexcept>
 
 #include "constantpp-comm.hpp"
+#include "offline-online-exp/table3-session.hpp"
 
 namespace ConstantPP
 {
@@ -31,11 +32,23 @@ std::vector<Ring> sec_ed_batch_n_dim(
 
     std::vector<Ring> e_local;
     e_local.reserve(n * m);
+    std::vector<SecEdPartyMaterial> fresh;
+    if (KonaTable3::active)
+    {
+        fresh.resize(n * m);
+        for (auto& pair : fresh)
+        {
+            pair.a_share = KonaTable3::active->next_distance();
+            pair.c_share = KonaTable3::active->next_distance();
+        }
+    }
     for (std::size_t i = 0; i < n; ++i)
     {
         for (std::size_t j = 0; j < m; ++j)
-            e_local.push_back(
-                    database_share[i][j] - query_share[j] - material.a_share);
+        {
+            const auto& pair = fresh.empty() ? material : fresh[i * m + j];
+            e_local.push_back(database_share[i][j] - query_share[j] - pair.a_share);
+        }
     }
 
     std::vector<Ring> e_peer;
@@ -55,12 +68,13 @@ std::vector<Ring> sec_ed_batch_n_dim(
         {
             const std::size_t flat = i * m + j;
             const Ring e = e_local[flat] + e_peer[flat];
-            const Ring cross = two * e * material.a_share;
+            const auto& pair = fresh.empty() ? material : fresh[flat];
+            const Ring cross = two * e * pair.a_share;
 
             if (playerno == 0)
-                acc += e * e + cross + material.c_share;
+                acc += e * e + cross + pair.c_share;
             else
-                acc += cross + material.c_share;
+                acc += cross + pair.c_share;
         }
         distance_share[i] = acc;
     }

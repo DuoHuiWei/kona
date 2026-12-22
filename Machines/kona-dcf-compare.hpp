@@ -2,6 +2,7 @@
 #define MACHINES_KONA_DCF_COMPARE_HPP_
 
 #include "kona-bench-config.hpp"
+#include "offline-online-exp/native-dcf-material.hpp"
 #include <cassert>
 #include <array>
 #include <chrono>
@@ -111,7 +112,7 @@ private:
 
     void evaluate_batch(
             const std::vector<SignedZ2<K>>& xs,
-            std::vector<Z2<K>>& outputs)
+            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys)
     {
         auto start = std::chrono::steady_clock::now();
         const size_t batch_size = xs.size();
@@ -125,16 +126,19 @@ private:
         int b = playerno;
         for (size_t idx = 0; idx < batch_size; idx++)
         {
-            batch_seeds[idx] = cache.initial_seed;
+            batch_seeds[idx] = fresh_keys ? KonaDealerDcf::encode_seed(fresh_keys[idx / 2].seed) :
+                    cache.initial_seed;
             batch_tmp_t[idx] = uint8_t(b);
             batch_tmp_v[idx] = 0;
         }
 
-        for (int i = 0; i < K - 1; i++)
+        for (int i = 0; i < (fresh_keys ? K : K - 1); i++)
         {
-            const Node& node = cache.nodes.at(i);
+            const Node legacy = fresh_keys ? Node{} : cache.nodes.at(i);
             for (size_t idx = 0; idx < batch_size; idx++)
             {
+                const auto* fresh = fresh_keys ? &fresh_keys[idx / 2].nodes[i] : nullptr;
+                const Node node = fresh ? Node{fresh->scw, fresh->vcw, fresh->tcw0, fresh->tcw1} : legacy;
                 int xi = xs[idx].get_bit(K - i - 1);
                 prng.SetSeed(batch_seeds[idx].data());
                 uint8_t t_hat0 = prng.get_uchar() & 1;
@@ -170,7 +174,8 @@ private:
         {
             prng.SetSeed(batch_seeds[idx].data());
             uint64_t convert0 = prng.get_word();
-            uint64_t term = convert0 + (batch_tmp_t[idx] ? cache.cw : 0);
+            uint64_t cw = fresh_keys ? fresh_keys[idx / 2].final_word : cache.cw;
+            uint64_t term = convert0 + (batch_tmp_t[idx] ? cw : 0);
             uint64_t out = b ? (batch_tmp_v[idx] - term) :
                     (batch_tmp_v[idx] + term);
             outputs[idx] = Z2<K>(static_cast<mp_limb_t>(out));
@@ -184,6 +189,8 @@ public:
     Compare64(RealTwoPartyPlayer* player, int playerno) :
             player(player), playerno(playerno)
     {
+        if (KonaDealerDcf::active)
+            return;
         std::string k_path = file_path("k", playerno);
         std::ifstream k_in(k_path.c_str());
         if (!k_in.good())
@@ -240,17 +247,18 @@ public:
         const int size_res = int(compare_idx_vec.size() / 2);
 
         compare_res.resize(compare_idx_vec.size());
-        SignedZ2<K> alpha_share = cache.alpha_share;
 
         for (int offset = 0; offset < size_res; offset += (int)chunk_size)
         {
             const int len = std::min<int>((int)chunk_size, size_res - offset);
+            const auto* fresh = KonaDealerDcf::active ? KonaDealerDcf::active->take(len) : nullptr;
             compare_local.resize(len);
             compare_revealed.resize(len);
             compare_eval_inputs.resize(2 * len);
 
             for (int i = 0; i < len; i++)
             {
+                const auto alpha_share = fresh ? SignedZ2<K>(fresh[i].mask_share) : cache.alpha_share;
                 int first = compare_idx_vec[2 * (offset + i)];
                 int second = compare_idx_vec[2 * (offset + i) + 1];
                 if (greater_than)
@@ -276,7 +284,7 @@ public:
                 compare_eval_inputs[2 * i + 1] += 1LL << (K - 1);
             }
 
-            evaluate_batch(compare_eval_inputs, compare_eval_outputs);
+            evaluate_batch(compare_eval_inputs, compare_eval_outputs, fresh);
 
             bigint r_tmp;
             for (int i = 0; i < len; i++)
