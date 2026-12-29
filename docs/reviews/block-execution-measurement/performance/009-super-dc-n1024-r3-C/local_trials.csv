@@ -1,0 +1,3 @@
+case,layout,trial,party,stages,wall_ms,dispatch_ms,wait_ms,cpu_scope
+layout-01,"256,256,256,256",1,0,52,61.001271000,0.006947000,0.001378000,online_window
+layout-01,"256,256,256,256",1,1,52,61.142528000,0.006835000,0.001384000,online_window

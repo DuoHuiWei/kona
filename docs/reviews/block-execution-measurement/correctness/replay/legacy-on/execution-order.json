@@ -1,0 +1,16 @@
+[
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "48",
+    "layout": "48",
+    "case": "layout-01"
+  },
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "19,17,12",
+    "layout": "19,17,12",
+    "case": "layout-02"
+  }
+]

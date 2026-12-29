@@ -35,6 +35,7 @@ public:
         long long evaluate_calls = 0;
         std::chrono::duration<double> evaluate_time =
                 std::chrono::duration<double>::zero();
+        std::chrono::duration<double> correction_time{};
     };
 
 private:
@@ -58,6 +59,7 @@ private:
     int playerno;
     Cache cache;
     Stats stats;
+    bool time_correction = false;
 
     std::vector<SignedZ2<K>> compare_local;
     std::vector<SignedZ2<K>> compare_revealed;
@@ -247,6 +249,8 @@ public:
         return stats;
     }
 
+    void enable_correction_timing() { time_correction = true; }
+
     void reset_stats()
     {
         stats = Stats();
@@ -324,10 +328,14 @@ public:
                             compare_res[2 * (offset + i)];
                 }
             };
+            const auto correction_start = time_correction ? std::chrono::steady_clock::now() :
+                    std::chrono::steady_clock::time_point{};
             if (executor)
                 executor->parallel_for(len, correct_range);
             else
                 correct_range(0, 0, len);
+            if (time_correction)
+                stats.correction_time += std::chrono::steady_clock::now() - correction_start;
         }
     }
 

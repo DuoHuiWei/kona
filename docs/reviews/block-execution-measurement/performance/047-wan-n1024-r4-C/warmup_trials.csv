@@ -1,0 +1,3 @@
+case,layout,trial,party,correctness,accounting,online_ms,sent_bytes,theoretical_rounds,exchange_rounds,transport_actions,dcf_evaluate_calls,items,ms_per_item,communication_ms,local_wall_ms,dcf_eval_ms,dcf_correction_ms,dcf_local_ms
+layout-01,"256,256,256,256",1,0,PASS,PASS,1200.894249000,256048,54,54,108,7308,1024,1.172748290,1131.607619000,69.286630000,68.035279000,0.358003000,68.393282000
+layout-01,"256,256,256,256",1,1,PASS,PASS,1204.276857000,256048,54,54,108,7308,1024,1.176051618,1138.996414000,65.280443000,64.139474000,0.237858000,64.377332000

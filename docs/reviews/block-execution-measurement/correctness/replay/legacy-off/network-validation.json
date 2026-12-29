@@ -1,0 +1,34 @@
+[
+  {
+    "job": "t001-layout-01",
+    "boundary": "before",
+    "profile": "super-dc",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "10gbit"
+  },
+  {
+    "job": "t001-layout-01",
+    "boundary": "after",
+    "profile": "super-dc",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "10gbit"
+  },
+  {
+    "job": "t001-layout-02",
+    "boundary": "before",
+    "profile": "super-dc",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "10gbit"
+  },
+  {
+    "job": "t001-layout-02",
+    "boundary": "after",
+    "profile": "super-dc",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "10gbit"
+  }
+]

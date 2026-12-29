@@ -7,6 +7,7 @@
 #include <exception>
 #include <functional>
 #include <mutex>
+#include <pthread.h>
 #include <sched.h>
 #include <stdexcept>
 #include <thread>
@@ -40,6 +41,7 @@ private:
     using Clock = std::chrono::steady_clock;
     std::vector<WorkerStats> workers;
     std::vector<std::thread> threads;
+    std::vector<clockid_t> cpu_clocks;
     std::vector<std::exception_ptr> errors;
     std::mutex mutex;
     std::condition_variable changed, finished;
@@ -48,10 +50,10 @@ private:
     size_t generation = 0, ready = 0, pending = 0, count = 0;
     bool stopping = false;
 
-    static long long cpu_ns()
+    static long long cpu_ns(clockid_t clock = CLOCK_THREAD_CPUTIME_ID)
     {
         timespec ts{};
-        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts))
+        if (clock_gettime(clock, &ts))
             throw std::runtime_error("cannot read worker CPU time");
         return ts.tv_sec * 1000000000LL + ts.tv_nsec;
     }
@@ -78,10 +80,11 @@ private:
             return;
         try
         {
-            const auto start = cpu_ns();
+            const auto start = cpu_clocks.empty() ? cpu_ns() : 0;
             task(worker, begin, end);
             auto& stats = workers[worker];
-            stats.cpu_ms += (cpu_ns() - start) / 1e6;
+            if (cpu_clocks.empty())
+                stats.cpu_ms += (cpu_ns() - start) / 1e6;
             ++stats.tasks;
             stats.items += end - begin;
         }
@@ -146,8 +149,9 @@ private:
     }
 
 public:
-    explicit Executor(const std::vector<int>& cpus, Initialize initialize = [] {})
-        : workers(cpus.size()), errors(cpus.size())
+    explicit Executor(const std::vector<int>& cpus, Initialize initialize = [] {},
+            bool whole_window_cpu = false)
+        : workers(cpus.size()), cpu_clocks(whole_window_cpu ? cpus.size() : 0), errors(cpus.size())
     {
         if (cpus.empty() || std::any_of(cpus.begin(), cpus.end(),
                     [](int cpu) { return cpu < 0 || cpu >= CPU_SETSIZE; }))
@@ -164,6 +168,11 @@ public:
             std::unique_lock<std::mutex> lock(mutex);
             finished.wait(lock, [&] { return ready == threads.size(); });
             rethrow_errors();
+            if (!cpu_clocks.empty())
+                for (size_t i = 0; i < cpu_clocks.size(); ++i)
+                    if (pthread_getcpuclockid(i ? threads[i - 1].native_handle() : pthread_self(),
+                                &cpu_clocks[i]))
+                        throw std::runtime_error("cannot obtain local executor CPU clock");
         }
         catch (...)
         {
@@ -206,6 +215,29 @@ public:
         timing.wait_ms += ms(end - wait);
         task = {};
         rethrow_errors();
+    }
+
+    // Called by the coordinator only, with no stage in flight.
+    void reset_stats()
+    {
+        timing = {};
+        for (auto& worker : workers)
+            worker = WorkerStats{worker.cpu};
+    }
+
+    std::vector<long long> cpu_snapshot() const
+    {
+        std::vector<long long> result;
+        result.reserve(cpu_clocks.size());
+        for (auto clock : cpu_clocks)
+            result.push_back(cpu_ns(clock));
+        return result;
+    }
+
+    void finish_cpu_window(const std::vector<long long>& start)
+    {
+        for (size_t i = 0; i < cpu_clocks.size(); ++i)
+            workers[i].cpu_ms = (cpu_ns(cpu_clocks[i]) - start[i]) / 1e6;
     }
 
     size_t size() const { return workers.size(); }

@@ -50,6 +50,8 @@ def cli():
     parser.add_argument("--p0-cpus", help="Comma-separated CPU list starting with 0")
     parser.add_argument("--p1-cpus", help="Comma-separated CPU list starting with 2")
     parser.add_argument("--fixture", choices=("unique", "ties"))
+    parser.add_argument("--measurement", choices=("validation", "performance"))
+    parser.add_argument("--warmup", type=int, choices=(0, 1))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
@@ -57,7 +59,8 @@ def cli():
         parser.error("require 1 <= k <= n and positive repeats/timeout")
 
     if len(set(args.scopes))!=len(args.scopes):parser.error("duplicate scope")
-    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture)
+    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture,
+                     args.measurement, args.warmup)
     if args.block_execution:
         if args.scopes != ["topk"] or args.chunking != "off" or args.block_backend != "dcf":
             parser.error("block execution requires --scopes topk --chunking off --block-backend dcf")
@@ -155,11 +158,17 @@ def parse(text, expected):
                 if not math.isfinite(row[metric]) or row[metric] < 0:
                     raise RuntimeError(f"invalid timing in {line}")
             if "communication_ms" in row:
-                for metric in ("communication_ms", "local_wall_ms"):
+                for metric in ("communication_ms", "local_wall_ms", "dcf_eval_ms",
+                               "dcf_correction_ms", "dcf_local_ms"):
                     row[metric] = float(row[metric])
                 if (any(not math.isfinite(row[k]) or row[k] < -1e-6 for k in ("communication_ms", "local_wall_ms")) or
                         abs(row["online_ms"] - row["communication_ms"] - row["local_wall_ms"]) > 1e-6):
                     raise RuntimeError(f"invalid local/communication split in {line}")
+                if (any(not math.isfinite(row[k]) or row[k] < 0 for k in
+                        ("dcf_eval_ms", "dcf_correction_ms", "dcf_local_ms")) or
+                        abs(row["dcf_local_ms"] - row["dcf_eval_ms"] - row["dcf_correction_ms"]) > 1e-6 or
+                        row["dcf_local_ms"] > row["local_wall_ms"] + 1e-6):
+                    raise RuntimeError(f"invalid DCF local timing in {line}")
             if row["transport_actions"] != 2 * row["exchange_rounds"]:
                 raise RuntimeError(f"transport action mismatch in {line}")
             if kind == "CUT_BATCH":
@@ -344,10 +353,14 @@ def main():
     manifest = dict(n=args.n, k=args.k, profile=contract, chunking=args.chunking,
                     repeats=args.repeats, cpu=[0, 2], core_exclusivity="NOT_VERIFIED",
                     jobs=[dict(trial=trial, **case) for trial, case in jobs])
+    measurement = args.measurement or "validation"
+    warmup = args.warmup or 0
     if args.block_execution:
         manifest.update(block_execution=args.block_execution, block_backend="DCF",
                         cores_per_party=args.cores_per_party, cpu_groups=args.cpu_groups,
-                        fixture=args.fixture or "unique", measurement_kind="component_correctness")
+                        fixture=args.fixture or "unique", measurement=measurement, warmup=warmup,
+                        measurement_kind=("component_performance" if measurement == "performance"
+                                          else "component_correctness"))
     if args.dry_run:
         print(json.dumps(manifest, indent=2))
         return
@@ -365,7 +378,8 @@ def main():
         print(f"RESULT_DIRECTORY={out}", flush=True)
         hashes = source_hashes()
         revision = output(["git", "rev-parse", "HEAD"]).strip()
-        manifest.update(source_revision=revision, source_sha256=hashes)
+        manifest.update(source_revision=revision, source_sha256=hashes,
+                        worktree_status=output(["git", "status", "--porcelain=v1"]).splitlines())
         save_json(out / "manifest.json", manifest)
         touched = False
         completed = 0
@@ -376,6 +390,16 @@ def main():
                 for command in (["bash", "Scripts/codex-container-build.sh"],
                                 [*DOCKER, "bash", "-lc", f"cd {REMOTE} && make -j4 {TARGET}"]):
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            if args.block_execution:
+                paths = [name for name in hashes if name.startswith(("Machines/", "Networking/", "Tools/"))]
+                def container_sources():
+                    rows = output([*DOCKER, "bash", "-lc", f"cd {REMOTE} && sha256sum " + " ".join(paths)])
+                    return {path: sha for sha, path in (line.split(maxsplit=1) for line in rows.splitlines())}
+
+                remote_hashes = container_sources()
+                if remote_hashes != {path: hashes[path] for path in paths}:
+                    raise RuntimeError("container source SHA-256 differs from independent worktree")
+                manifest["verified_container_source_sha256"] = remote_hashes
             qdisc = output([*DOCKER, "tc", "qdisc", "show", "dev", "lo"])
             if any(not line.startswith("qdisc noqueue ") for line in qdisc.splitlines()):
                 raise RuntimeError("existing network shaping on lo")
@@ -425,6 +449,7 @@ print(runtime)
 
             trials, batches, order, checks = [], [], [], []
             study_trials, worker_trials, local_trials, isolated_trials = [], [], [], []
+            warmup_trials = []
             fixture = None
             for trial, case in jobs:
                 name = f"t{trial:03d}-{case['case']}"
@@ -439,7 +464,8 @@ print(runtime)
                          "--chunking", args.chunking, case["option"], case["value"]]
                 if args.block_execution:
                     bench += ["--block-execution", args.block_execution, "--block-backend", args.block_backend,
-                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique"]
+                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique",
+                              "--measurement", measurement, "--warmup", str(warmup)]
                     if args.p0_cpus:
                         bench += ["--p0-cpus", args.p0_cpus, "--p1-cpus", args.p1_cpus]
                 run_pair(out, name, runtime, bench, args.timeout, revision)
@@ -460,15 +486,27 @@ print(runtime)
                         expected = dict(block_execution=args.block_execution, block_backend="DCF",
                                         cores_per_party=str(args.cores_per_party),
                                         fixture=args.fixture or "unique", material_mode="cached-l2",
-                                        layer_correctness="PASS", rank_correctness="PASS")
+                                        measurement=measurement, warmup_runs=str(warmup),
+                                        layer_correctness=("SKIPPED" if measurement == "performance" else "PASS"),
+                                        rank_correctness="PASS")
                         if any(meta.get(k) != v for k, v in expected.items()):
                             raise RuntimeError("study mode or layer check mismatch")
-                        if int(meta["checked_block_pairs"]) != phases["block_compare"]["items"]:
+                        checked = phases["block_compare"]["items"] if measurement == "validation" else 0
+                        if int(meta["checked_block_pairs"]) != checked:
                             raise RuntimeError("comparison verification count mismatch")
                         study_parties.append({k: meta[k] for k in
                             ("fixture_checksum", "input_share_checksum", "layer_checksum",
                              "candidate_checksum", "candidate_share_checksum", "mask_checksum",
-                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness")})
+                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness",
+                             "setup_ms")})
+                        warm = tagged_rows(log, "CUT_WARMUP")
+                        if len(warm) != warmup:
+                            raise RuntimeError("unexpected warmup record count")
+                        for row in warm:
+                            if (row["correctness"] != "PASS" or row["accounting"] != "PASS" or
+                                    any(int(row[key]) != phases["topk"][key] for key in COUNTERS)):
+                                raise RuntimeError("warmup correctness or accounting mismatch")
+                            warmup_trials.append(dict(trial_key, party=party, **row))
                         workers = tagged_rows(log, "CUT_WORKER")
                         local = tagged_rows(log, "CUT_LOCAL")
                         if args.block_execution == "parallel":
@@ -492,16 +530,24 @@ print(runtime)
                     parties.append(phases)
                     batches.extend(dict(case=case["case"], layout=case["layout"], trial=trial,
                                         party=party, **layer) for layer in layers)
-                if source_hashes() != hashes or output(identity_cmd) != identity:
+                if (source_hashes() != hashes or output(identity_cmd) != identity or
+                        (args.block_execution and container_sources() != remote_hashes)):
                     raise RuntimeError("source, build or material changed during trial")
                 slower = max(range(2), key=lambda index: parties[index]["topk"]["online_ms"])
                 for phase in PHASES:
                     rows = [party[phase] for party in parties]
                     if any(rows[0][metric] != rows[1][metric] for metric in COUNTERS):
                         raise RuntimeError(f"party counter mismatch for {phase}")
+                    timings = dict(P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"])
+                    if args.block_execution:
+                        stage_party = max(range(2), key=lambda i: rows[i]["online_ms"])
+                        timings.update(phase_critical_party=stage_party,
+                                       phase_critical_ms=rows[stage_party]["online_ms"])
+                        for field in ("communication_ms", "local_wall_ms", "dcf_eval_ms",
+                                      "dcf_correction_ms", "dcf_local_ms"):
+                            timings.update({f"P{i}_{field}": row[field] for i, row in enumerate(rows)})
                     trials.append(dict(case=case["case"], layout=case["layout"], trial=trial,
-                                       critical_party=slower, **rows[slower],
-                                       P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"]))
+                                       critical_party=slower, **rows[slower], **timings))
                 if args.block_execution:
                     for field in ("fixture_checksum", "layer_checksum", "candidate_checksum", "mask_checksum", "rank_checksum"):
                         if study_parties[0][field] != study_parties[1][field]:
@@ -517,6 +563,7 @@ print(runtime)
                     write_csv(out / "execution_trials.csv", study_trials)
                     write_csv(out / "worker_trials.csv", worker_trials)
                     write_csv(out / "local_trials.csv", local_trials)
+                    write_csv(out / "warmup_trials.csv", warmup_trials)
                     write_csv(out / "isolated_block_trials.csv", isolated_trials)
                 summarize(out, cases, trials, batches)
                 completed += 1

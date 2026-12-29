@@ -1,0 +1,3 @@
+correctness/** -text -whitespace
+performance/** -text -whitespace
+source-diff/*.diff -text -whitespace

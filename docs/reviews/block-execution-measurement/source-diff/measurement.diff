@@ -1,0 +1,1237 @@
+diff --git a/Machines/kona-cut-v3-bench.cpp b/Machines/kona-cut-v3-bench.cpp
+index 71a3636..16d4050 100644
+--- a/Machines/kona-cut-v3-bench.cpp
++++ b/Machines/kona-cut-v3-bench.cpp
+@@ -4,6 +4,7 @@
+ #include <map>
+ #include <memory>
+ #include <numeric>
++#include <optional>
+ #include <random>
+ #include <set>
+ #include "Machines/kona-bench-affinity.hpp"
+@@ -19,13 +20,15 @@ using Pair = SharePair<64>;
+ 
+ struct Metric
+ {
+-    double ms = 0, communication_ms = 0;
++    double ms = 0, communication_ms = 0, dcf_eval_ms = 0, dcf_correction_ms = 0;
+     uint64_t bytes = 0, actions = 0, rounds = 0, evaluations = 0, items = 0;
+ 
+     Metric& operator+=(const Metric& rhs)
+     {
+         ms += rhs.ms;
+         communication_ms += rhs.communication_ms;
++        dcf_eval_ms += rhs.dcf_eval_ms;
++        dcf_correction_ms += rhs.dcf_correction_ms;
+         bytes += rhs.bytes;
+         actions += rhs.actions;
+         rounds += rhs.rounds;
+@@ -54,7 +57,10 @@ void print_metric(const Metric& metric, bool detailed = false)
+               << " ms_per_item=" << (metric.items ? metric.ms / metric.items : 0);
+     if (detailed)
+         std::cout << " communication_ms=" << metric.communication_ms
+-                  << " local_wall_ms=" << metric.ms - metric.communication_ms;
++                  << " local_wall_ms=" << metric.ms - metric.communication_ms
++                  << " dcf_eval_ms=" << metric.dcf_eval_ms
++                  << " dcf_correction_ms=" << metric.dcf_correction_ms
++                  << " dcf_local_ms=" << metric.dcf_eval_ms + metric.dcf_correction_ms;
+ }
+ 
+ vector<int> parse_cpus(const string& value)
+@@ -112,7 +118,7 @@ int run(int argc, char** argv)
+     const std::set<string> keys = {"--n", "--k", "--blocks", "--block-sizes",
+             "--profile", "--chunking", "-p", "-pn", "-h",
+             "--block-execution", "--block-backend", "--cores-per-party", "--p0-cpus",
+-            "--p1-cpus", "--fixture"};
++            "--p1-cpus", "--fixture", "--measurement", "--warmup"};
+     std::map<string, string> args;
+     bool describe = false;
+     for (int i = 1; i < argc; ++i)
+@@ -146,6 +152,13 @@ int run(int argc, char** argv)
+ 
+     const bool study = args.count("--block-execution");
+     const string mode = study ? args.at("--block-execution") : "legacy";
++    const string measurement = args.count("--measurement") ? args.at("--measurement") : "validation";
++    const string warmup_arg = args.count("--warmup") ? args.at("--warmup") : "0";
++    if ((measurement != "validation" && measurement != "performance") ||
++            (warmup_arg != "0" && warmup_arg != "1"))
++        throw std::invalid_argument("expected validation/performance and 0/1 warmup");
++    const bool performance = measurement == "performance";
++    const bool warmup_enabled = warmup_arg == "1";
+     const string fixture_kind = args.count("--fixture") ? args.at("--fixture") : "unique";
+     const int cores = args.count("--cores-per-party") ? positive(args.at("--cores-per-party")) : 1;
+     if (study)
+@@ -158,7 +171,8 @@ int run(int argc, char** argv)
+             throw std::invalid_argument("block execution study requires cached L2 material");
+     }
+     else if (args.count("--block-backend") || args.count("--cores-per-party") ||
+-            args.count("--p0-cpus") || args.count("--p1-cpus") || args.count("--fixture"))
++            args.count("--p0-cpus") || args.count("--p1-cpus") || args.count("--fixture") ||
++            args.count("--measurement") || args.count("--warmup"))
+         throw std::invalid_argument("study options require --block-execution");
+     if ((cores != 1 && cores != 2 && cores != 4) || (mode != "parallel" && cores != 1) ||
+             args.count("--p0-cpus") != args.count("--p1-cpus") ||
+@@ -209,6 +223,7 @@ int run(int argc, char** argv)
+         return 0;
+     if (study)
+         std::cout << "block_execution=" << mode << "\nblock_backend=DCF\nfixture=" << fixture_kind
++                  << "\nmeasurement=" << measurement << "\nwarmup_runs=" << warmup_arg
+                   << "\ncores_per_party=" << cores << "\nmaterial_mode=cached-l2"
+                   << "\nparallel_scope=" << (mode == "parallel" ? "DCF-local-parallel" : "none") << '\n';
+ 
+@@ -271,7 +286,7 @@ int run(int argc, char** argv)
+ 
+     std::unique_ptr<KonaLocal::Executor> executor;
+     if (mode == "parallel")
+-        executor = std::make_unique<KonaLocal::Executor>(cpu_groups[party], [] { bigint::init_thread(); });
++        executor = std::make_unique<KonaLocal::Executor>(cpu_groups[party], [] { bigint::init_thread(); }, performance);
+     uint64_t input_share_checksum = 1469598103934665603ULL;
+     if (study)
+         for (const auto& pair : work)
+@@ -282,12 +297,14 @@ int run(int argc, char** argv)
+             port, Names::DEFAULT_PORT);
+     RealTwoPartyPlayer player(names, 1 - party, 0);
+     KonaDcfCompare::Compare64<64> dcf(&player, party);
++    if (study)
++        dcf.enable_correction_timing();
+     std::cout << "fixture_checksum=" << fixture_checksum << "\nsetup_ms="
+               << std::chrono::duration<double, std::milli>(Clock::now() - setup_start).count()
+               << '\n';
+     auto measure = [&](auto&& operation) {
+         const auto before = player.total_comm();
+-        const auto evaluations = dcf.get_stats().evaluate_calls;
++        const auto dcf_before = dcf.get_stats();
+         const auto start = Clock::now();
+         operation();
+         const auto end = Clock::now();
+@@ -301,219 +318,282 @@ int run(int argc, char** argv)
+             if (study)
+                 metric.communication_ms += 1000 * entry.second.timer.elapsed();
+         }
+-        metric.evaluations = dcf.get_stats().evaluate_calls - evaluations;
++        const auto& dcf_after = dcf.get_stats();
++        metric.evaluations = dcf_after.evaluate_calls - dcf_before.evaluate_calls;
++        if (study)
++        {
++            metric.dcf_eval_ms = 1000 * (dcf_after.evaluate_time - dcf_before.evaluate_time).count();
++            metric.dcf_correction_ms = 1000 * (dcf_after.correction_time - dcf_before.correction_time).count();
++        }
+         return metric;
+     };
+ 
+     const vector<string> block_steps={"block_compare","scs"};
+     const vector<string> terminal_steps={"candidate_collect","matrix_compare","rank_local",
+             "rank_mask_prepare","rank_mask"};
+-    std::map<string,Metric> totals;
+-    for(const auto& name:block_steps)totals.emplace(name,Metric{});
+-    for(const auto& name:terminal_steps)totals.emplace(name,Metric{});
+-    vector<Batch> batches;
+-    batches.reserve(2*plan.blocks.fused_block_levels.size()+2);
+-    auto record_batch=[&](const char* name,size_t layer,size_t width,Backend backend,auto operation) {
+-        auto metric=measure(operation);
+-        metric.items=width;
+-        batches.push_back({name,backend==Backend::AUTO?"SCS":KonaReducedDepthHybrid::backend_name(backend),
+-                layer,width,metric});
+-    };
+-    auto record_local=[&](const char* name,auto operation) {
+-        totals.at(name)+=measure(operation);
+-    };
+-    Metric block,terminal;
+-    vector<Metric> block_times(isolated.size());
+-    auto measure_block = [&](size_t index, auto operation) {
+-        block_times[index] = measure(operation);
+-    };
+     struct LayerCheck
+     {
+         const vector<int>* indices;
+         vector<Ring> bits;
+         vector<Pair> touched;
+     };
+-    vector<LayerCheck> layer_checks;
+-    auto check_layer = [&](const auto& shares, const auto& indices, auto&& bits) {
+-        if (!study)
+-            return;
+-        auto& layer = layer_checks.emplace_back(LayerCheck{&indices, std::move(bits), {}});
+-        layer.touched.reserve(indices.size());
+-        for (int index : indices)
+-            layer.touched.push_back(shares[index]);
+-    };
+-    auto record_parent=[&](const char* name,auto operation) {
+-        (std::string_view(name)=="block_cong"?block:terminal)=measure(operation);
++    struct Window
++    {
++        Output<64> output;
++        Metric online;
++        std::map<string,Metric> totals;
++        vector<Batch> batches;
++        vector<Metric> block_times;
++        std::optional<vector<LayerCheck>> layer_checks;
++        bool accounting;
+     };
++    auto run_window = [&](vector<Pair>& input, bool capture_layers) {
++        Output<64> output;
++        std::optional<vector<LayerCheck>> layer_checks;
++        if (capture_layers)
++            layer_checks.emplace();
++        std::map<string,Metric> totals;
++        for(const auto& name:block_steps)totals.emplace(name,Metric{});
++        for(const auto& name:terminal_steps)totals.emplace(name,Metric{});
++        vector<Batch> batches;
++        batches.reserve(2*plan.blocks.fused_block_levels.size()+2);
++        auto record_batch=[&](const char* name,size_t layer,size_t width,Backend backend,auto operation) {
++            auto metric=measure(operation);
++            metric.items=width;
++            batches.push_back({name,backend==Backend::AUTO?"SCS":KonaReducedDepthHybrid::backend_name(backend),
++                    layer,width,metric});
++        };
++        auto record_local=[&](const char* name,auto operation) {
++            totals.at(name)+=measure(operation);
++        };
++        Metric block,terminal;
++        vector<Metric> block_times(isolated.size());
++        auto measure_block = [&](size_t index, auto operation) {
++            block_times[index] = measure(operation);
++        };
++        auto check_layer = [&](const auto& shares, const auto& indices, auto&& bits) {
++            auto& layer = layer_checks->emplace_back(LayerCheck{&indices, std::move(bits), {}});
++            layer.touched.reserve(indices.size());
++            for (int index : indices)
++                layer.touched.push_back(shares[index]);
++        };
++        auto record_parent=[&](const char* name,auto operation) {
++            (std::string_view(name)=="block_cong"?block:terminal)=measure(operation);
++        };
+ 
+-    Output<64> output;
+-    octetStream ready,peer;
+-    Ring(0).pack(ready);
+-    player.exchange_concurrent(ready,peer);
+-    auto online=measure([&] {
+-        output=KonaCutV3::execute(work,plan,profile,policy,dcf,&player,
+-                record_parent,record_batch,record_local,
+-                {study, mode == "isolated" ? &isolated : nullptr, executor.get()}, measure_block, check_layer);
+-    });
++        dcf.reset_stats();
++        if (executor)
++            executor->reset_stats();
++        octetStream ready,peer;
++        Ring(0).pack(ready);
++        player.exchange_concurrent(ready,peer);
++        const auto cpu_start = executor ? executor->cpu_snapshot() : vector<long long>{};
++        auto online=measure([&] {
++            const BlockExecution execution{study, mode == "isolated" ? &isolated : nullptr, executor.get()};
++            if (layer_checks)
++                output=KonaCutV3::execute(input,plan,profile,policy,dcf,&player,
++                        record_parent,record_batch,record_local,execution,measure_block,check_layer);
++            else
++                output=KonaCutV3::execute(input,plan,profile,policy,dcf,&player,
++                        record_parent,record_batch,record_local,execution,measure_block);
++        });
++        if (executor)
++            executor->finish_cpu_window(cpu_start);
+ 
+-    bool accounting=true;
+-    for(auto& batch:batches) {
+-        auto& metric=batch.metric;
+-        const auto backend=batch.backend=="SCS"?Backend::AUTO:
+-                batch.backend=="DCF"?Backend::DCF:Backend::PCR;
+-        const auto shape=batch_shape(batch.width,backend);
+-        metric.rounds=shape.logical;
+-        accounting &= metric.bytes==shape.bytes && metric.actions==2*shape.exchanges &&
+-                metric.evaluations==shape.dcf_calls;
+-        totals.at(batch.phase)+=metric;
+-    }
+-    auto close=[&](Metric& parent,const vector<string>& steps) {
+-        Metric children;
+-        for(const auto& step:steps)children+=totals.at(step);
+-        accounting &= parent.bytes==children.bytes && parent.actions==children.actions &&
+-                parent.evaluations==children.evaluations && parent.ms>=children.ms;
+-        parent.rounds=children.rounds;
+-        parent.items=children.items;
+-        Metric other;
+-        other.ms=parent.ms-children.ms;
+-        other.communication_ms=parent.communication_ms-children.communication_ms;
+-        return other;
+-    };
+-    totals["block_cong_other"]=close(block,block_steps);
+-    totals["terminal_other"]=close(terminal,terminal_steps);
+-    totals["block_cong"]=block;
+-    totals["terminal"]=terminal;
+-    totals["topk_other"]=close(online,{"block_cong","terminal"});
+-    online.items=n;
+-    accounting &= totals.at("block_compare").items==plan.blocks.plan.block_comparators &&
+-            totals.at("scs").items==totals.at("block_compare").items &&
+-            totals.at("matrix_compare").items==plan.terminal.matrix_comparators &&
+-            totals.at("rank_mask").items==plan.terminal.mask_comparators;
++        bool accounting=true;
++        for(auto& batch:batches) {
++            auto& metric=batch.metric;
++            const auto backend=batch.backend=="SCS"?Backend::AUTO:
++                    batch.backend=="DCF"?Backend::DCF:Backend::PCR;
++            const auto shape=batch_shape(batch.width,backend);
++            metric.rounds=shape.logical;
++            accounting &= metric.bytes==shape.bytes && metric.actions==2*shape.exchanges &&
++                    metric.evaluations==shape.dcf_calls;
++            totals.at(batch.phase)+=metric;
++        }
++        auto close=[&](Metric& parent,const vector<string>& steps) {
++            Metric children;
++            for(const auto& step:steps)children+=totals.at(step);
++            accounting &= parent.bytes==children.bytes && parent.actions==children.actions &&
++                    parent.evaluations==children.evaluations && parent.ms>=children.ms;
++            parent.rounds=children.rounds;
++            parent.items=children.items;
++            Metric other;
++            other.ms=parent.ms-children.ms;
++            other.communication_ms=parent.communication_ms-children.communication_ms;
++            return other;
++        };
++        totals["block_cong_other"]=close(block,block_steps);
++        totals["terminal_other"]=close(terminal,terminal_steps);
++        totals["block_cong"]=block;
++        totals["terminal"]=terminal;
++        totals["topk_other"]=close(online,{"block_cong","terminal"});
++        online.items=n;
++        accounting &= totals.at("block_compare").items==plan.blocks.plan.block_comparators &&
++                totals.at("scs").items==totals.at("block_compare").items &&
++                totals.at("matrix_compare").items==plan.terminal.matrix_comparators &&
++                totals.at("rank_mask").items==plan.terminal.mask_comparators;
+ 
+-    uint64_t mask_checksum=1469598103934665603ULL;
+-    uint64_t rank_checksum=1469598103934665603ULL;
+-    // Reveal synthetic outputs only after timing. Also check ordered block survivors.
+-    octetStream check_out, check_in;
+-    for (size_t i = 0; i < output.candidates.size(); ++i)
++        return Window{std::move(output), online, std::move(totals), std::move(batches),
++                std::move(block_times), std::move(layer_checks), accounting};
++    };
++    std::optional<Window> warmup;
++    if (warmup_enabled)
+     {
+-        output.candidates[i][0].pack(check_out);
+-        output.candidates[i][1].pack(check_out);
+-        (output.mask.empty() ? Ring(party) : output.mask[i]).pack(check_out);
++        auto warmup_input = work;
++        warmup.emplace(run_window(warmup_input, false));
+     }
+-    if (study)
+-        for (const auto& rank : output.rank)
+-            rank.pack(check_out);
+-    player.exchange_concurrent(check_out, check_in);
+-    vector<Pair> selected;
+-    bool valid = true;
+-    size_t block_index = 0, position = 0;
+-    uint64_t previous = 0;
+-    for (size_t i = 0; i < output.candidates.size(); ++i)
+-    {
+-        Ring distance, label, bit;
+-        distance.unpack(check_in);
+-        label.unpack(check_in);
+-        bit.unpack(check_in);
+-        distance += output.candidates[i][0];
+-        label += output.candidates[i][1];
+-        bit += output.mask.empty() ? Ring(party) : output.mask[i];
+-        valid &= bit.get_limb(0) <= 1;
+-        valid &= !position || (study ? previous <= distance.get_limb(0) : previous < distance.get_limb(0));
+-        if (study)
+-        {
+-            valid &= distance.get_limb(0)==uint64_t(clear_candidates[i].first) &&
+-                    label.get_limb(0)==uint64_t(clear_candidates[i].second) &&
+-                    bit.get_limb(0)==candidate_mask[i];
+-            mask_checksum=(mask_checksum^bit.get_limb(0))*1099511628211ULL;
+-        }
+-        previous = distance.get_limb(0);
+-        if (++position == size_t(keeps[block_index]))
++    auto trial = run_window(work, study && !performance);
++    const auto& [output, online, totals, batches, block_times, layer_checks, accounting] = trial;
++
++    auto verify = [&](const Output<64>& output, const std::optional<vector<LayerCheck>>& layer_checks,
++            bool report) {
++        uint64_t mask_checksum=1469598103934665603ULL;
++        uint64_t rank_checksum=1469598103934665603ULL;
++        // Reveal synthetic outputs only after timing. Also check ordered block survivors.
++        octetStream check_out, check_in;
++        for (size_t i = 0; i < output.candidates.size(); ++i)
+         {
+-            ++block_index;
+-            position = 0;
++            output.candidates[i][0].pack(check_out);
++            output.candidates[i][1].pack(check_out);
++            (output.mask.empty() ? Ring(party) : output.mask[i]).pack(check_out);
+         }
+-        if (bit.get_limb(0) == 1)
+-            selected.push_back({distance, label});
+-    }
+-    const auto by_distance = [](const Pair& a, const Pair& b) {
+-        return a[0].get_limb(0) < b[0].get_limb(0);
+-    };
+-    if (study)
+-        std::stable_sort(selected.begin(), selected.end(), by_distance);
+-    else
+-        std::sort(selected.begin(), selected.end(), by_distance);
+-    valid &= selected == reference;
+-    if (study)
+-    {
+-        auto expected_rank = plan.terminal.initial_rank;
+-        const auto& matrix = plan.terminal.matrix_idx;
+-        for (size_t i = 0; i < matrix.size(); i += 2)
++        if (study)
++            for (const auto& rank : output.rank)
++                rank.pack(check_out);
++        player.exchange_concurrent(check_out, check_in);
++        vector<Pair> selected;
++        bool valid = true;
++        size_t block_index = 0, position = 0;
++        uint64_t previous = 0;
++        for (size_t i = 0; i < output.candidates.size(); ++i)
+         {
+-            const int left = matrix[i], right = matrix[i + 1];
+-            const bool greater = clear_candidates[left].first > clear_candidates[right].first;
+-            ++expected_rank[greater ? left : right];
++            Ring distance, label, bit;
++            distance.unpack(check_in);
++            label.unpack(check_in);
++            bit.unpack(check_in);
++            distance += output.candidates[i][0];
++            label += output.candidates[i][1];
++            bit += output.mask.empty() ? Ring(party) : output.mask[i];
++            valid &= bit.get_limb(0) <= 1;
++            valid &= !position || (study ? previous <= distance.get_limb(0) : previous < distance.get_limb(0));
++            if (study)
++            {
++                valid &= distance.get_limb(0)==uint64_t(clear_candidates[i].first) &&
++                        label.get_limb(0)==uint64_t(clear_candidates[i].second) &&
++                        bit.get_limb(0)==candidate_mask[i];
++                mask_checksum=(mask_checksum^bit.get_limb(0))*1099511628211ULL;
++            }
++            previous = distance.get_limb(0);
++            if (++position == size_t(keeps[block_index]))
++            {
++                ++block_index;
++                position = 0;
++            }
++            if (bit.get_limb(0) == 1)
++                selected.push_back({distance, label});
+         }
+-        bool rank_valid = output.rank.size() == expected_rank.size();
+-        for (size_t i = 0; i < output.rank.size(); ++i)
++        const auto by_distance = [](const Pair& a, const Pair& b) {
++            return a[0].get_limb(0) < b[0].get_limb(0);
++        };
++        if (study)
++            std::stable_sort(selected.begin(), selected.end(), by_distance);
++        else
++            std::sort(selected.begin(), selected.end(), by_distance);
++        valid &= selected == reference;
++        if (study)
+         {
+-            const auto rank = output.rank[i] + check_in.get<Ring>();
+-            rank_valid &= i < expected_rank.size() && rank == Ring(expected_rank[i]);
+-            rank_checksum=(rank_checksum^rank.get_limb(0))*1099511628211ULL;
+-        }
+-        rank_valid &= check_in.done();
+-        valid &= rank_valid;
+-        std::iota(wires.begin(), wires.end(), 0);
+-        octetStream layer_out, layer_in;
+-        for (const auto& layer : layer_checks)
+-            for (size_t i = 0; i < layer.touched.size(); ++i)
++            auto expected_rank = plan.terminal.initial_rank;
++            const auto& matrix = plan.terminal.matrix_idx;
++            for (size_t i = 0; i < matrix.size(); i += 2)
++            {
++                const int left = matrix[i], right = matrix[i + 1];
++                const bool greater = clear_candidates[left].first > clear_candidates[right].first;
++                ++expected_rank[greater ? left : right];
++            }
++            bool rank_valid = output.rank.size() == expected_rank.size();
++            for (size_t i = 0; i < output.rank.size(); ++i)
+             {
+-                layer.bits[i].pack(layer_out);
+-                layer.touched[i][0].pack(layer_out);
+-                layer.touched[i][1].pack(layer_out);
++                const auto rank = output.rank[i] + check_in.get<Ring>();
++                rank_valid &= i < expected_rank.size() && rank == Ring(expected_rank[i]);
++                rank_checksum=(rank_checksum^rank.get_limb(0))*1099511628211ULL;
+             }
+-        player.exchange_concurrent(layer_out, layer_in);
+-        bool layer_valid = true;
+-        size_t checked_pairs = 0;
+-        uint64_t layer_checksum = 1469598103934665603ULL;
+-        for (const auto& layer : layer_checks)
+-            for (size_t i = 0; i < layer.touched.size(); i += 2)
++            rank_valid &= check_in.done();
++            valid &= rank_valid;
++            bool layer_valid = true;
++            size_t checked_pairs = 0;
++            uint64_t layer_checksum = 1469598103934665603ULL;
++            if (layer_checks)
+             {
+-                const auto& indices = *layer.indices;
+-                auto& left = wires[indices[i]];
+-                auto& right = wires[indices[i + 1]];
+-                const bool swap = distances[left] > distances[right];
+-                if (swap)
+-                    std::swap(left, right);
+-                for (size_t side = 0; side < 2; ++side)
+-                {
+-                    const auto index = i + side;
+-                    const auto bit = layer.bits[index] + layer_in.get<Ring>();
+-                    const auto distance = layer.touched[index][0] + layer_in.get<Ring>();
+-                    const auto label = layer.touched[index][1] + layer_in.get<Ring>();
+-                    const int row = wires[indices[index]];
+-                    layer_valid &= bit == Ring(int(swap)) &&
+-                            distance == Ring(distances[row]) && label == Ring(row);
+-                    for (const auto& value : {Ring(indices[index]), bit, distance, label})
+-                        layer_checksum = (layer_checksum ^ value.get_limb(0)) * 1099511628211ULL;
+-                }
+-                ++checked_pairs;
++                std::iota(wires.begin(), wires.end(), 0);
++                octetStream layer_out, layer_in;
++                for (const auto& layer : *layer_checks)
++                    for (size_t i = 0; i < layer.touched.size(); ++i)
++                    {
++                        layer.bits[i].pack(layer_out);
++                        layer.touched[i][0].pack(layer_out);
++                        layer.touched[i][1].pack(layer_out);
++                    }
++                player.exchange_concurrent(layer_out, layer_in);
++                for (const auto& layer : *layer_checks)
++                    for (size_t i = 0; i < layer.touched.size(); i += 2)
++                    {
++                        const auto& indices = *layer.indices;
++                        auto& left = wires[indices[i]];
++                        auto& right = wires[indices[i + 1]];
++                        const bool swap = distances[left] > distances[right];
++                        if (swap)
++                            std::swap(left, right);
++                        for (size_t side = 0; side < 2; ++side)
++                        {
++                            const auto index = i + side;
++                            const auto bit = layer.bits[index] + layer_in.get<Ring>();
++                            const auto distance = layer.touched[index][0] + layer_in.get<Ring>();
++                            const auto label = layer.touched[index][1] + layer_in.get<Ring>();
++                            const int row = wires[indices[index]];
++                            layer_valid &= bit == Ring(int(swap)) &&
++                                    distance == Ring(distances[row]) && label == Ring(row);
++                            for (const auto& value : {Ring(indices[index]), bit, distance, label})
++                                layer_checksum = (layer_checksum ^ value.get_limb(0)) * 1099511628211ULL;
++                        }
++                        ++checked_pairs;
++                    }
++                layer_valid &= layer_in.done() && checked_pairs == plan.blocks.plan.block_comparators;
++                valid &= layer_valid;
+             }
+-        layer_valid &= layer_in.done() && checked_pairs == plan.blocks.plan.block_comparators;
+-        valid &= layer_valid;
+-        auto plain_sorted = distances;
+-        std::sort(plain_sorted.begin(), plain_sorted.end());
+-        for (size_t i = 0; i < selected.size() && i < size_t(k); ++i)
+-            valid &= selected[i][0].get_limb(0)==uint64_t(plain_sorted[i]);
+-        uint64_t candidate_share_checksum=1469598103934665603ULL;
+-        for (const auto& pair : output.candidates)
+-            for (const auto& value : pair)
+-                candidate_share_checksum=(candidate_share_checksum^value.get_limb(0))*1099511628211ULL;
+-        std::cout << "candidate_checksum=" << candidate_checksum
+-                  << "\ncandidate_share_checksum=" << candidate_share_checksum
+-                  << "\ninput_share_checksum=" << input_share_checksum << "\nmask_checksum=" << mask_checksum
+-                  << "\nrank_checksum=" << rank_checksum << "\nrank_correctness=" << (rank_valid ? "PASS" : "FAIL")
+-                  << "\nlayer_checksum=" << layer_checksum << "\nchecked_block_pairs=" << checked_pairs
+-                  << "\nlayer_correctness=" << (layer_valid ? "PASS" : "FAIL") << '\n';
++            auto plain_sorted = distances;
++            std::sort(plain_sorted.begin(), plain_sorted.end());
++            for (size_t i = 0; i < selected.size() && i < size_t(k); ++i)
++                valid &= selected[i][0].get_limb(0)==uint64_t(plain_sorted[i]);
++            uint64_t candidate_share_checksum=1469598103934665603ULL;
++            for (const auto& pair : output.candidates)
++                for (const auto& value : pair)
++                    candidate_share_checksum=(candidate_share_checksum^value.get_limb(0))*1099511628211ULL;
++            if (report)
++                std::cout << "candidate_checksum=" << candidate_checksum
++                      << "\ncandidate_share_checksum=" << candidate_share_checksum
++                      << "\ninput_share_checksum=" << input_share_checksum << "\nmask_checksum=" << mask_checksum
++                      << "\nrank_checksum=" << rank_checksum << "\nrank_correctness=" << (rank_valid ? "PASS" : "FAIL")
++                      << "\nlayer_checksum=" << layer_checksum << "\nchecked_block_pairs=" << checked_pairs
++                      << "\nlayer_correctness=" << (layer_checks ? (layer_valid ? "PASS" : "FAIL") : "SKIPPED") << '\n';
++        }
++
++        return valid;
++    };
++    const bool valid = verify(output, layer_checks, true);
++    bool warmup_valid = true;
++    if (warmup)
++    {
++        const auto& warm = warmup->online;
++        const bool warmup_output_valid = verify(warmup->output, warmup->layer_checks, false);
++        const bool warmup_accounting = warmup->accounting && warm.bytes == online.bytes &&
++                warm.rounds == online.rounds && warm.actions == online.actions &&
++                warm.evaluations == online.evaluations && warm.items == online.items;
++        warmup_valid = warmup_output_valid && warmup_accounting;
++        std::cout << "CUT_WARMUP correctness=" << (warmup_output_valid ? "PASS" : "FAIL")
++                  << " accounting=" << (warmup_accounting ? "PASS" : "FAIL");
++        print_metric(warm, true);
++        std::cout << '\n';
+     }
+ 
+     for (const auto& batch : batches)
+@@ -548,7 +628,8 @@ int run(int argc, char** argv)
+     {
+         const auto& timing = executor->stage_timing();
+         std::cout << "CUT_LOCAL stages=" << timing.stages << " wall_ms=" << timing.wall_ms
+-                  << " dispatch_ms=" << timing.dispatch_ms << " wait_ms=" << timing.wait_ms << '\n';
++                  << " dispatch_ms=" << timing.dispatch_ms << " wait_ms=" << timing.wait_ms
++                  << " cpu_scope=" << (performance ? "online_window" : "worker_ranges") << '\n';
+         for (size_t i = 0; i < executor->size(); ++i)
+         {
+             const auto& worker = executor->worker_stats()[i];
+@@ -561,7 +642,7 @@ int run(int argc, char** argv)
+     }
+     std::cout << "accounting_check=" << (accounting ? "PASS" : "FAIL")
+               << "\ncorrectness=" << (valid ? "PASS" : "FAIL") << std::endl;
+-    return accounting && valid ? 0 : 1;
++    return accounting && valid && warmup_valid ? 0 : 1;
+ }
+ }
+ 
+diff --git a/Machines/kona-dcf-compare.hpp b/Machines/kona-dcf-compare.hpp
+index 73b4088..ce55787 100644
+--- a/Machines/kona-dcf-compare.hpp
++++ b/Machines/kona-dcf-compare.hpp
+@@ -35,6 +35,7 @@ public:
+         long long evaluate_calls = 0;
+         std::chrono::duration<double> evaluate_time =
+                 std::chrono::duration<double>::zero();
++        std::chrono::duration<double> correction_time{};
+     };
+ 
+ private:
+@@ -58,6 +59,7 @@ private:
+     int playerno;
+     Cache cache;
+     Stats stats;
++    bool time_correction = false;
+ 
+     std::vector<SignedZ2<K>> compare_local;
+     std::vector<SignedZ2<K>> compare_revealed;
+@@ -247,6 +249,8 @@ public:
+         return stats;
+     }
+ 
++    void enable_correction_timing() { time_correction = true; }
++
+     void reset_stats()
+     {
+         stats = Stats();
+@@ -324,10 +328,14 @@ public:
+                             compare_res[2 * (offset + i)];
+                 }
+             };
++            const auto correction_start = time_correction ? std::chrono::steady_clock::now() :
++                    std::chrono::steady_clock::time_point{};
+             if (executor)
+                 executor->parallel_for(len, correct_range);
+             else
+                 correct_range(0, 0, len);
++            if (time_correction)
++                stats.correction_time += std::chrono::steady_clock::now() - correction_start;
+         }
+     }
+ 
+diff --git a/Machines/kona-local-executor.hpp b/Machines/kona-local-executor.hpp
+index 8ef3ad4..5ec185f 100644
+--- a/Machines/kona-local-executor.hpp
++++ b/Machines/kona-local-executor.hpp
+@@ -7,6 +7,7 @@
+ #include <exception>
+ #include <functional>
+ #include <mutex>
++#include <pthread.h>
+ #include <sched.h>
+ #include <stdexcept>
+ #include <thread>
+@@ -40,6 +41,7 @@ private:
+     using Clock = std::chrono::steady_clock;
+     std::vector<WorkerStats> workers;
+     std::vector<std::thread> threads;
++    std::vector<clockid_t> cpu_clocks;
+     std::vector<std::exception_ptr> errors;
+     std::mutex mutex;
+     std::condition_variable changed, finished;
+@@ -48,10 +50,10 @@ private:
+     size_t generation = 0, ready = 0, pending = 0, count = 0;
+     bool stopping = false;
+ 
+-    static long long cpu_ns()
++    static long long cpu_ns(clockid_t clock = CLOCK_THREAD_CPUTIME_ID)
+     {
+         timespec ts{};
+-        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts))
++        if (clock_gettime(clock, &ts))
+             throw std::runtime_error("cannot read worker CPU time");
+         return ts.tv_sec * 1000000000LL + ts.tv_nsec;
+     }
+@@ -78,10 +80,11 @@ private:
+             return;
+         try
+         {
+-            const auto start = cpu_ns();
++            const auto start = cpu_clocks.empty() ? cpu_ns() : 0;
+             task(worker, begin, end);
+             auto& stats = workers[worker];
+-            stats.cpu_ms += (cpu_ns() - start) / 1e6;
++            if (cpu_clocks.empty())
++                stats.cpu_ms += (cpu_ns() - start) / 1e6;
+             ++stats.tasks;
+             stats.items += end - begin;
+         }
+@@ -146,8 +149,9 @@ private:
+     }
+ 
+ public:
+-    explicit Executor(const std::vector<int>& cpus, Initialize initialize = [] {})
+-        : workers(cpus.size()), errors(cpus.size())
++    explicit Executor(const std::vector<int>& cpus, Initialize initialize = [] {},
++            bool whole_window_cpu = false)
++        : workers(cpus.size()), cpu_clocks(whole_window_cpu ? cpus.size() : 0), errors(cpus.size())
+     {
+         if (cpus.empty() || std::any_of(cpus.begin(), cpus.end(),
+                     [](int cpu) { return cpu < 0 || cpu >= CPU_SETSIZE; }))
+@@ -164,6 +168,11 @@ public:
+             std::unique_lock<std::mutex> lock(mutex);
+             finished.wait(lock, [&] { return ready == threads.size(); });
+             rethrow_errors();
++            if (!cpu_clocks.empty())
++                for (size_t i = 0; i < cpu_clocks.size(); ++i)
++                    if (pthread_getcpuclockid(i ? threads[i - 1].native_handle() : pthread_self(),
++                                &cpu_clocks[i]))
++                        throw std::runtime_error("cannot obtain local executor CPU clock");
+         }
+         catch (...)
+         {
+@@ -208,6 +217,29 @@ public:
+         rethrow_errors();
+     }
+ 
++    // Called by the coordinator only, with no stage in flight.
++    void reset_stats()
++    {
++        timing = {};
++        for (auto& worker : workers)
++            worker = WorkerStats{worker.cpu};
++    }
++
++    std::vector<long long> cpu_snapshot() const
++    {
++        std::vector<long long> result;
++        result.reserve(cpu_clocks.size());
++        for (auto clock : cpu_clocks)
++            result.push_back(cpu_ns(clock));
++        return result;
++    }
++
++    void finish_cpu_window(const std::vector<long long>& start)
++    {
++        for (size_t i = 0; i < cpu_clocks.size(); ++i)
++            workers[i].cpu_ms = (cpu_ns(cpu_clocks[i]) - start[i]) / 1e6;
++    }
++
+     size_t size() const { return workers.size(); }
+     const std::vector<WorkerStats>& worker_stats() const { return workers; }
+     const Timing& stage_timing() const { return timing; }
+diff --git a/Scripts/run-cut-v3-bench.py b/Scripts/run-cut-v3-bench.py
+index 6dfd663..82dbc55 100644
+--- a/Scripts/run-cut-v3-bench.py
++++ b/Scripts/run-cut-v3-bench.py
+@@ -50,6 +50,8 @@ def cli():
+     parser.add_argument("--p0-cpus", help="Comma-separated CPU list starting with 0")
+     parser.add_argument("--p1-cpus", help="Comma-separated CPU list starting with 2")
+     parser.add_argument("--fixture", choices=("unique", "ties"))
++    parser.add_argument("--measurement", choices=("validation", "performance"))
++    parser.add_argument("--warmup", type=int, choices=(0, 1))
+     parser.add_argument("--output", type=Path)
+     parser.add_argument("--dry-run", action="store_true")
+     args = parser.parse_args()
+@@ -57,7 +59,8 @@ def cli():
+         parser.error("require 1 <= k <= n and positive repeats/timeout")
+ 
+     if len(set(args.scopes))!=len(args.scopes):parser.error("duplicate scope")
+-    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture)
++    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture,
++                     args.measurement, args.warmup)
+     if args.block_execution:
+         if args.scopes != ["topk"] or args.chunking != "off" or args.block_backend != "dcf":
+             parser.error("block execution requires --scopes topk --chunking off --block-backend dcf")
+@@ -155,11 +158,17 @@ def parse(text, expected):
+                 if not math.isfinite(row[metric]) or row[metric] < 0:
+                     raise RuntimeError(f"invalid timing in {line}")
+             if "communication_ms" in row:
+-                for metric in ("communication_ms", "local_wall_ms"):
++                for metric in ("communication_ms", "local_wall_ms", "dcf_eval_ms",
++                               "dcf_correction_ms", "dcf_local_ms"):
+                     row[metric] = float(row[metric])
+                 if (any(not math.isfinite(row[k]) or row[k] < -1e-6 for k in ("communication_ms", "local_wall_ms")) or
+                         abs(row["online_ms"] - row["communication_ms"] - row["local_wall_ms"]) > 1e-6):
+                     raise RuntimeError(f"invalid local/communication split in {line}")
++                if (any(not math.isfinite(row[k]) or row[k] < 0 for k in
++                        ("dcf_eval_ms", "dcf_correction_ms", "dcf_local_ms")) or
++                        abs(row["dcf_local_ms"] - row["dcf_eval_ms"] - row["dcf_correction_ms"]) > 1e-6 or
++                        row["dcf_local_ms"] > row["local_wall_ms"] + 1e-6):
++                    raise RuntimeError(f"invalid DCF local timing in {line}")
+             if row["transport_actions"] != 2 * row["exchange_rounds"]:
+                 raise RuntimeError(f"transport action mismatch in {line}")
+             if kind == "CUT_BATCH":
+@@ -344,10 +353,14 @@ def main():
+     manifest = dict(n=args.n, k=args.k, profile=contract, chunking=args.chunking,
+                     repeats=args.repeats, cpu=[0, 2], core_exclusivity="NOT_VERIFIED",
+                     jobs=[dict(trial=trial, **case) for trial, case in jobs])
++    measurement = args.measurement or "validation"
++    warmup = args.warmup or 0
+     if args.block_execution:
+         manifest.update(block_execution=args.block_execution, block_backend="DCF",
+                         cores_per_party=args.cores_per_party, cpu_groups=args.cpu_groups,
+-                        fixture=args.fixture or "unique", measurement_kind="component_correctness")
++                        fixture=args.fixture or "unique", measurement=measurement, warmup=warmup,
++                        measurement_kind=("component_performance" if measurement == "performance"
++                                          else "component_correctness"))
+     if args.dry_run:
+         print(json.dumps(manifest, indent=2))
+         return
+@@ -365,7 +378,8 @@ def main():
+         print(f"RESULT_DIRECTORY={out}", flush=True)
+         hashes = source_hashes()
+         revision = output(["git", "rev-parse", "HEAD"]).strip()
+-        manifest.update(source_revision=revision, source_sha256=hashes)
++        manifest.update(source_revision=revision, source_sha256=hashes,
++                        worktree_status=output(["git", "status", "--porcelain=v1"]).splitlines())
+         save_json(out / "manifest.json", manifest)
+         touched = False
+         completed = 0
+@@ -376,6 +390,16 @@ def main():
+                 for command in (["bash", "Scripts/codex-container-build.sh"],
+                                 [*DOCKER, "bash", "-lc", f"cd {REMOTE} && make -j4 {TARGET}"]):
+                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
++            if args.block_execution:
++                paths = [name for name in hashes if name.startswith(("Machines/", "Networking/", "Tools/"))]
++                def container_sources():
++                    rows = output([*DOCKER, "bash", "-lc", f"cd {REMOTE} && sha256sum " + " ".join(paths)])
++                    return {path: sha for sha, path in (line.split(maxsplit=1) for line in rows.splitlines())}
++
++                remote_hashes = container_sources()
++                if remote_hashes != {path: hashes[path] for path in paths}:
++                    raise RuntimeError("container source SHA-256 differs from independent worktree")
++                manifest["verified_container_source_sha256"] = remote_hashes
+             qdisc = output([*DOCKER, "tc", "qdisc", "show", "dev", "lo"])
+             if any(not line.startswith("qdisc noqueue ") for line in qdisc.splitlines()):
+                 raise RuntimeError("existing network shaping on lo")
+@@ -425,6 +449,7 @@ print(runtime)
+ 
+             trials, batches, order, checks = [], [], [], []
+             study_trials, worker_trials, local_trials, isolated_trials = [], [], [], []
++            warmup_trials = []
+             fixture = None
+             for trial, case in jobs:
+                 name = f"t{trial:03d}-{case['case']}"
+@@ -439,7 +464,8 @@ print(runtime)
+                          "--chunking", args.chunking, case["option"], case["value"]]
+                 if args.block_execution:
+                     bench += ["--block-execution", args.block_execution, "--block-backend", args.block_backend,
+-                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique"]
++                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique",
++                              "--measurement", measurement, "--warmup", str(warmup)]
+                     if args.p0_cpus:
+                         bench += ["--p0-cpus", args.p0_cpus, "--p1-cpus", args.p1_cpus]
+                 run_pair(out, name, runtime, bench, args.timeout, revision)
+@@ -460,15 +486,27 @@ print(runtime)
+                         expected = dict(block_execution=args.block_execution, block_backend="DCF",
+                                         cores_per_party=str(args.cores_per_party),
+                                         fixture=args.fixture or "unique", material_mode="cached-l2",
+-                                        layer_correctness="PASS", rank_correctness="PASS")
++                                        measurement=measurement, warmup_runs=str(warmup),
++                                        layer_correctness=("SKIPPED" if measurement == "performance" else "PASS"),
++                                        rank_correctness="PASS")
+                         if any(meta.get(k) != v for k, v in expected.items()):
+                             raise RuntimeError("study mode or layer check mismatch")
+-                        if int(meta["checked_block_pairs"]) != phases["block_compare"]["items"]:
++                        checked = phases["block_compare"]["items"] if measurement == "validation" else 0
++                        if int(meta["checked_block_pairs"]) != checked:
+                             raise RuntimeError("comparison verification count mismatch")
+                         study_parties.append({k: meta[k] for k in
+                             ("fixture_checksum", "input_share_checksum", "layer_checksum",
+                              "candidate_checksum", "candidate_share_checksum", "mask_checksum",
+-                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness")})
++                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness",
++                             "setup_ms")})
++                        warm = tagged_rows(log, "CUT_WARMUP")
++                        if len(warm) != warmup:
++                            raise RuntimeError("unexpected warmup record count")
++                        for row in warm:
++                            if (row["correctness"] != "PASS" or row["accounting"] != "PASS" or
++                                    any(int(row[key]) != phases["topk"][key] for key in COUNTERS)):
++                                raise RuntimeError("warmup correctness or accounting mismatch")
++                            warmup_trials.append(dict(trial_key, party=party, **row))
+                         workers = tagged_rows(log, "CUT_WORKER")
+                         local = tagged_rows(log, "CUT_LOCAL")
+                         if args.block_execution == "parallel":
+@@ -492,16 +530,24 @@ print(runtime)
+                     parties.append(phases)
+                     batches.extend(dict(case=case["case"], layout=case["layout"], trial=trial,
+                                         party=party, **layer) for layer in layers)
+-                if source_hashes() != hashes or output(identity_cmd) != identity:
++                if (source_hashes() != hashes or output(identity_cmd) != identity or
++                        (args.block_execution and container_sources() != remote_hashes)):
+                     raise RuntimeError("source, build or material changed during trial")
+                 slower = max(range(2), key=lambda index: parties[index]["topk"]["online_ms"])
+                 for phase in PHASES:
+                     rows = [party[phase] for party in parties]
+                     if any(rows[0][metric] != rows[1][metric] for metric in COUNTERS):
+                         raise RuntimeError(f"party counter mismatch for {phase}")
++                    timings = dict(P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"])
++                    if args.block_execution:
++                        stage_party = max(range(2), key=lambda i: rows[i]["online_ms"])
++                        timings.update(phase_critical_party=stage_party,
++                                       phase_critical_ms=rows[stage_party]["online_ms"])
++                        for field in ("communication_ms", "local_wall_ms", "dcf_eval_ms",
++                                      "dcf_correction_ms", "dcf_local_ms"):
++                            timings.update({f"P{i}_{field}": row[field] for i, row in enumerate(rows)})
+                     trials.append(dict(case=case["case"], layout=case["layout"], trial=trial,
+-                                       critical_party=slower, **rows[slower],
+-                                       P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"]))
++                                       critical_party=slower, **rows[slower], **timings))
+                 if args.block_execution:
+                     for field in ("fixture_checksum", "layer_checksum", "candidate_checksum", "mask_checksum", "rank_checksum"):
+                         if study_parties[0][field] != study_parties[1][field]:
+@@ -517,6 +563,7 @@ print(runtime)
+                     write_csv(out / "execution_trials.csv", study_trials)
+                     write_csv(out / "worker_trials.csv", worker_trials)
+                     write_csv(out / "local_trials.csv", local_trials)
++                    write_csv(out / "warmup_trials.csv", warmup_trials)
+                     write_csv(out / "isolated_block_trials.csv", isolated_trials)
+                 summarize(out, cases, trials, batches)
+                 completed += 1
+diff --git a/docs/reviews/block-execution-measurement/run-study.sh b/docs/reviews/block-execution-measurement/run-study.sh
+new file mode 100644
+index 0000000..564ac94
+--- /dev/null
++++ b/docs/reviews/block-execution-measurement/run-study.sh
+@@ -0,0 +1,81 @@
++#!/usr/bin/env bash
++# Run from the independent review worktree with the existing kona-dev container.
++set -euo pipefail
++
++stage=${1:?use correctness or performance}
++out=${2:?supply a new study output root}
++review=docs/reviews/block-execution-measurement
++launcher=(python3 Scripts/run-cut-v3-bench.py --scopes topk --chunking off --block-backend dcf)
++
++config_flags() {
++    case $1 in
++        A) config=(--block-execution isolated) ;;
++        B) config=(--block-execution fused) ;;
++        C) config=(--block-execution parallel) ;;
++        D) config=(--block-execution parallel --cores-per-party 2 --p0-cpus 0,4 --p1-cpus 2,6) ;;
++    esac
++}
++
++case "$stage" in
++    correctness)
++        mkdir "$out"
++        {
++            git rev-parse HEAD
++            git status --short
++            lscpu
++            lscpu -e=CPU,CORE,SOCKET,ONLINE
++            for cpu in 0 2 4 6; do
++                for field in physical_package_id core_id thread_siblings_list core_type; do
++                    path=/sys/devices/system/cpu/cpu$cpu/topology/$field
++                    if [[ -r $path ]]; then printf '%s=%s\n' "$path" "$(cat "$path")"; else printf '%s=UNKNOWN\n' "$path"; fi
++                done
++            done
++            docker exec kona-dev bash -lc 'lscpu; taskset -pc $$; cat /sys/devices/system/cpu/isolated; g++ --version'
++        } > "$out/environment.txt"
++        bash docs/reviews/block-execution-20261229/replay-topk.sh "$out/replay"
++        docker exec kona-dev bash -lc 'cd /usr/src/Garnet && target=$(mktemp) &&
++            g++ -std=c++17 -O2 -pthread -I. docs/reviews/block-execution-20261229/executor-smoke.cpp -o "$target" &&
++            "$target" && rm "$target"' > "$out/executor-smoke.log" 2>&1
++        "${launcher[@]}" --profile super-dc --block-execution isolated --fixture ties --n 65 --k 3 \
++            --block-sizes 32,32,1 --output "$out/isolated-short-tail"
++        "${launcher[@]}" --profile super-dc --block-execution isolated --fixture ties --n 3 --k 1 \
++            --block-sizes 2,1 --output "$out/isolated-k1"
++        for id in A B C D; do
++            config_flags "$id"
++            for warmup in 0 1; do
++                "${launcher[@]}" --profile super-dc --n 48 --k 3 --block-sizes 19,17,12 \
++                    "${config[@]}" --measurement performance --warmup "$warmup" \
++                    --output "$out/mode-$id-warmup-$warmup"
++            done
++        done
++        python3 "$review/study-report.py" correctness "$out" | tee "$out/verification.txt"
++        ;;
++    performance)
++        : "${3:?supply the completed correctness output root}"
++        python3 "$review/study-report.py" correctness "$3"
++        mkdir "$out"
++        printf 'position,network,n,repeat,configuration,directory\n' > "$out/schedule.csv"
++        position=0
++        orders=(ABDC BCAD CDBA DACB)
++        for network in super-dc wan; do
++            for n in 1024 4096; do
++                width=$((n / 4))
++                for repeat in 1 2 3 4; do
++                    order=${orders[repeat-1]}
++                    for ((i=0; i<4; ++i)); do
++                        id=${order:i:1}
++                        config_flags "$id"
++                        position=$((position + 1))
++                        dir=$(printf '%03d-%s-n%d-r%d-%s' "$position" "$network" "$n" "$repeat" "$id")
++                        printf '%s,%s,%s,%s,%s,%s\n' "$position" "$network" "$n" "$repeat" "$id" "$dir" >> "$out/schedule.csv"
++                        "${launcher[@]}" --profile "$network" --n "$n" --k 5 \
++                            --block-sizes "$width,$width,$width,$width" "${config[@]}" \
++                            --measurement performance --warmup 1 --output "$out/$dir"
++                    done
++                done
++            done
++        done
++        python3 "$review/study-report.py" performance "$out"
++        ;;
++    *) printf 'Unknown stage %s\n' "$stage" >&2; exit 2 ;;
++esac
+diff --git a/docs/reviews/block-execution-measurement/study-report.py b/docs/reviews/block-execution-measurement/study-report.py
+new file mode 100644
+index 0000000..406b2ba
+--- /dev/null
++++ b/docs/reviews/block-execution-measurement/study-report.py
+@@ -0,0 +1,234 @@
++"""Verify component evidence and summarize the predeclared balanced pilot."""
++import argparse
++import csv
++import json
++import statistics
++from collections import defaultdict
++from pathlib import Path
++
++COUNTERS = ("sent_bytes", "theoretical_rounds", "exchange_rounds", "transport_actions",
++            "dcf_evaluate_calls", "items")
++RESULTS = ("fixture_checksum", "input_share_checksum", "candidate_checksum",
++           "candidate_share_checksum", "mask_checksum", "rank_checksum", "rank_correctness")
++CONFIGS = dict(A="isolated-1", B="fused-1", C="parallel-1", D="parallel-2")
++
++
++def require(condition, message):
++    if not condition:
++        raise RuntimeError(message)
++
++
++def rows(directory, name):
++    with (directory / name).open(newline="") as stream:
++        return list(csv.DictReader(stream))
++
++
++def write_rows(directory, name, data):
++    with (directory / name).open("w", newline="") as stream:
++        writer = csv.DictWriter(stream, fieldnames=list(data[0]))
++        writer.writeheader()
++        writer.writerows(data)
++
++
++def read_json(path):
++    return json.loads(path.read_text())
++
++
++def completed(directory, expected):
++    status = read_json(directory / "status.json")
++    count = status.get("completed_pairs", status.get("completed"))
++    require(status["status"] == "COMPLETED" and count == expected and not any(status["cleanup"]),
++            f"incomplete run {directory}")
++    require(len(list((directory / "raw").glob("*-P[01].log"))) == 2 * expected,
++            f"missing raw logs in {directory}")
++
++
++def signature(table, fields):
++    return [tuple(row[field] for field in fields) for row in table]
++
++
++def result(directory, extra=()):
++    fields = ("layout", *(f"P{party}_{field}" for party in (0, 1) for field in (*RESULTS, *extra)))
++    return signature(rows(directory, "execution_trials.csv"), fields)
++
++
++def batches(directory):
++    return signature(rows(directory, "batch_trials.csv"),
++                     ("layout", "trial", "party", "phase", "layer", "width", "backend", *COUNTERS))
++
++
++def phases(directory):
++    return signature(rows(directory, "phase_trials.csv"), ("layout", "trial", "phase", *COUNTERS))
++
++
++def identity(directory):
++    manifest = read_json(directory / "manifest.json")
++    return ([item.split()[0] for item in manifest["binary_and_material_sha256"]],
++            manifest["verified_container_source_sha256"], manifest["source_revision"])
++
++
++def correctness(root):
++    replay = root / "replay"
++    references = dict(A="reference-isolated-1", B="reference-fused-1",
++                      C="reference-parallel-1", D="reference-parallel-2")
++    expected = {**dict.fromkeys(references.values(), 1), "ties-fused": 3, "ties-parallel-2": 3,
++                "tiny-fused": 1, "tiny-parallel-2": 1, "legacy-off": 2, "legacy-on": 2,
++                "comparator-regression": 2}
++    for name, count in expected.items():
++        completed(replay / name, count)
++    smoke = (root / "executor-smoke.log").read_text()
++    require("PASS: range split, worker exception, zero/underfilled range, reuse and shutdown" in smoke,
++            "executor regression failed")
++    baseline = replay / references["B"]
++    for config, name in references.items():
++        reference = replay / name
++        require(result(reference) == result(baseline), f"{config} reference result mismatch")
++        require(identity(reference) == identity(baseline), f"{config} reference identity mismatch")
++        if config != "A":
++            require(batches(reference) == batches(baseline), f"{config} fused batch mismatch")
++            require(result(reference, ("layer_checksum",)) == result(baseline, ("layer_checksum",)),
++                    f"{config} layer snapshot mismatch")
++        for warmup in (0, 1):
++            run = root / f"mode-{config}-warmup-{warmup}"
++            completed(run, 1)
++            require(result(run) == result(reference), f"{run} output mismatch")
++            require(batches(run) == batches(reference) and phases(run) == phases(reference),
++                    f"{run} communication or evaluation mismatch")
++            require(identity(run) == identity(reference), f"{run} materials or source mismatch")
++            evidence = rows(run, "execution_trials.csv")[0]
++            for party in (0, 1):
++                require(evidence[f"P{party}_layer_correctness"] == "SKIPPED" and
++                        evidence[f"P{party}_checked_block_pairs"] == "0", f"{run} has validation snapshots")
++    for prefix in ("ties", "tiny"):
++        fused, parallel = (replay / f"{prefix}-{mode}" for mode in ("fused", "parallel-2"))
++        require(result(fused, ("layer_checksum",)) == result(parallel, ("layer_checksum",)) and
++                batches(fused) == batches(parallel) and identity(fused) == identity(parallel),
++                f"{prefix}: fused/parallel mismatch")
++    for iso, reference, layout in (("isolated-short-tail", "ties-fused", "32,32,1"),
++                                   ("isolated-k1", "tiny-fused", "2,1")):
++        run = root / iso
++        completed(run, 1)
++        require(result(run) == [row for row in result(replay / reference) if row[0] == layout],
++                f"{iso}: mismatched candidate, rank or mask")
++        require(identity(run) == identity(baseline), f"{iso}: source or materials mismatch")
++    odd = rows(replay / "ties-parallel-2", "batch_trials.csv")
++    tiny = rows(replay / "tiny-parallel-2", "worker_trials.csv")
++    require(any(row["phase"] == "block_compare" and int(row["width"]) % 2 for row in odd),
++            "missing uneven worker range")
++    require(any(row["worker"] == "1" and row["items"] == "0" for row in tiny),
++            "missing underfilled worker range")
++    legacy = replay / "legacy-off"
++    require(batches(legacy) == batches(replay / "legacy-on") and
++            {row["backend"] for row in rows(legacy, "batch_trials.csv")} >= {"PCR", "DCF"},
++            "legacy automatic comparator selection or chunking changed")
++    print("PASS: 18 original pairs, 2 Isolated edge pairs, 8 mode/warmup pairs and executor smoke")
++    print("PASS: exact candidates, ranks and masks, per-layer accounting, material/build identities,")
++    print("      Fused/Parallel batch equivalence, affinity, legacy automatic selection and compare1")
++    print("EXCLUDED: four terminal-only historical pairs rely on changes outside this branch")
++
++
++def phase_metrics(directory):
++    metric = {}
++    for row in rows(directory, "phase_trials.csv"):
++        name = row["phase"]
++        if name not in ("topk", "block_cong", "block_compare", "scs", "terminal"):
++            continue
++        for field in ("online_ms", "P0_online_ms", "P1_online_ms", "phase_critical_ms",
++                      "dcf_eval_ms", "dcf_correction_ms", "dcf_local_ms", "communication_ms",
++                      "local_wall_ms", *COUNTERS):
++            metric[f"{name}_{field}"] = float(row[field])
++        metric[f"{name}_dcf_local_critical_ms"] = max(float(row[f"P{p}_dcf_local_ms"]) for p in (0, 1))
++    for item in rows(directory, "warmup_trials.csv"):
++        metric[f"warmup_P{item['party']}_ms"] = float(item["online_ms"])
++    execution = rows(directory, "execution_trials.csv")[0]
++    for p in (0, 1):
++        metric[f"setup_P{p}_ms"] = float(execution[f"P{p}_setup_ms"])
++    for field in ("serial_block_wall_ms", "sum_block_critical_ms", "max_block_critical_ms",
++                  "terminal_critical_ms", "ideal_parallel_estimate_ms"):
++        metric[field] = float(execution[field]) if field in execution else None
++    for p in (0, 1):
++        for field in ("stages", "dispatch_ms", "wait_ms", "wall_ms"):
++            metric[f"scheduler_P{p}_{field}"] = None
++    local = rows(directory, "local_trials.csv") if (directory / "local_trials.csv").exists() else []
++    for row in local:
++        for field in ("stages", "dispatch_ms", "wait_ms", "wall_ms"):
++            metric[f"scheduler_P{row['party']}_{field}"] = float(row[field])
++    return metric
++
++
++def performance(root):
++    schedule = rows(root, "schedule.csv")
++    orders = ("ABDC", "BCAD", "CDBA", "DACB")
++    expected = [(net, str(n), str(rep), config) for net in ("super-dc", "wan")
++                for n in (1024, 4096) for rep, order in enumerate(orders, 1) for config in order]
++    require(signature(schedule, ("network", "n", "repeat", "configuration")) == expected,
++            "schedule does not match the declared 64-trial balanced design")
++    raw, groups, paired, reference = [], defaultdict(list), defaultdict(dict), {}
++    build = None
++    for index, trial in enumerate(schedule, 1):
++        net, n, rep, config = (trial[k] for k in ("network", "n", "repeat", "configuration"))
++        directory = root / trial["directory"]
++        completed(directory, 1)
++        require(int(trial["position"]) == index, "schedule positions are out of order")
++        current = identity(directory)
++        if build is None:
++            build = current
++        require(current == build, f"build/material mismatch in {directory}")
++        manifest = read_json(directory / "manifest.json")
++        require(manifest["measurement"] == "performance" and manifest["warmup"] == 1 and
++                manifest["fixture"] == "unique" and manifest["chunking"] == "off" and
++                manifest["n"] == int(n) and manifest["k"] == 5 and
++                manifest["profile"]["profile"] == net and manifest["profile"]["pacing"] == "serialized" and
++                f"{manifest['block_execution']}-{manifest['cores_per_party']}" == CONFIGS[config],
++                f"wrong experiment settings in {directory}")
++        require(manifest["jobs"][0]["layout"] == ",".join([str(int(n) // 4)] * 4),
++                f"wrong layout in {directory}")
++        shape = phases(directory)
++        sig = (result(directory), shape, batches(directory))
++        grouping = (net, n, "A" if config == "A" else "fused")
++        require(reference.setdefault(grouping, sig) == sig, f"repeat/result/shape mismatch in {directory}")
++        metric = phase_metrics(directory)
++        groups[(net, n, config)].append(metric)
++        paired[(net, n, rep)][config] = metric
++        raw.append(dict(trial, **metric))
++    for net in ("super-dc", "wan"):
++        for n in ("1024", "4096"):
++            require(reference[(net, n, "A")][0] == reference[(net, n, "fused")][0],
++                    f"isolated/fused result mismatch for {net}/{n}")
++    write_rows(root, "pilot-trials.csv", raw)
++    summary = []
++    for (network, n, config), trials in groups.items():
++        for metric in trials[0]:
++            values = [trial[metric] for trial in trials if trial[metric] is not None]
++            if values:
++                summary.append(dict(network=network, n=n, configuration=config, metric=metric,
++                                    samples=len(values), mean=statistics.mean(values),
++                                    median=statistics.median(values), sd=statistics.stdev(values),
++                                    min=min(values), max=max(values)))
++    write_rows(root, "pilot-summary.csv", summary)
++
++    ratios = []
++    for (network, n, repeat), configs in paired.items():
++        a, b, c, d = (configs[key] for key in "ABCD")
++        topk = "topk_online_ms"
++        dcf = "block_compare_dcf_local_critical_ms"
++        ratios.append(dict(network=network, n=n, repeat=repeat, fused_vs_isolated=a[topk]/b[topk],
++                           ideal_estimate_over_fused=a["ideal_parallel_estimate_ms"]/b[topk],
++                           parallel2_vs_fused=b[topk]/d[topk], parallel2_vs_parallel1=c[topk]/d[topk],
++                           parallel1_over_fused_pct=100*(c[topk]/b[topk]-1),
++                           dcf_local_parallel2_vs_parallel1=c[dcf]/d[dcf],
++                           dcf_local_efficiency=c[dcf]/(2*d[dcf])))
++    write_rows(root, "pilot-paired-ratios.csv", ratios)
++    print("PASS: 64 balanced trials with equal build/material identities and matching exact outputs")
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("stage", choices=("correctness", "performance"))
++    parser.add_argument("root", type=Path)
++    args = parser.parse_args()
++    {"correctness": correctness, "performance": performance}[args.stage](args.root)
++
++
++if __name__ == "__main__":
++    main()

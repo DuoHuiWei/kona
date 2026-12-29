@@ -1,0 +1,5 @@
+case,layout,trial,party,worker,cpu,core,siblings,core_type,tasks,items,cpu_ms
+layout-01,"256,256,256,256",1,0,0,0,0,0-1,UNKNOWN,52,3544,44.716743000
+layout-01,"256,256,256,256",1,0,1,4,2,4-5,UNKNOWN,52,3544,38.130075000
+layout-01,"256,256,256,256",1,1,0,2,1,2-3,UNKNOWN,52,3544,44.472666000
+layout-01,"256,256,256,256",1,1,1,6,3,6-7,UNKNOWN,52,3544,38.618957000

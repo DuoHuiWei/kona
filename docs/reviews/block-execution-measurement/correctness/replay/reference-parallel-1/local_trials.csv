@@ -1,0 +1,3 @@
+case,layout,trial,party,stages,wall_ms,dispatch_ms,wait_ms,cpu_scope
+layout-01,"19,17,12",1,0,24,2.007960000,0.003865000,0.000568000,worker_ranges
+layout-01,"19,17,12",1,1,24,1.956895000,0.004594000,0.000611000,worker_ranges

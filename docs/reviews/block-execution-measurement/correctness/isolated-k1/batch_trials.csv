@@ -1,0 +1,9 @@
+case,layout,trial,party,phase,layer,width,backend,online_ms,sent_bytes,theoretical_rounds,exchange_rounds,transport_actions,dcf_evaluate_calls,items,ms_per_item,communication_ms,local_wall_ms,dcf_eval_ms,dcf_correction_ms,dcf_local_ms
+layout-01,"2,1",1,0,block_compare,0,1,DCF,0.050562,8,1,1,2,2,1,0.050562,0.029122,0.02144,0.019552,0.000657,0.020209
+layout-01,"2,1",1,0,scs,0,1,SCS,0.283772,64,1,1,2,0,1,0.283772,0.282601,0.001171,0.0,0.0,0.0
+layout-01,"2,1",1,0,matrix_compare,0,1,DCF,0.025439,8,1,1,2,2,1,0.025439,0.003533,0.021906,0.020991,0.000286,0.021277
+layout-01,"2,1",1,0,rank_mask,1,2,DCF,0.17021,16,1,1,2,4,2,0.085105,0.134011,0.036199,0.035318,0.000208,0.035526
+layout-01,"2,1",1,1,block_compare,0,1,DCF,0.299162,8,1,1,2,2,1,0.299162,0.094996,0.204166,0.021141,0.181607,0.202748
+layout-01,"2,1",1,1,scs,0,1,SCS,0.005949,64,1,1,2,0,1,0.005949,0.004957,0.000992,0.0,0.0,0.0
+layout-01,"2,1",1,1,matrix_compare,0,1,DCF,0.158373,8,1,1,2,2,1,0.158373,0.139333,0.01904,0.017799,0.000529,0.018328
+layout-01,"2,1",1,1,rank_mask,1,2,DCF,0.04413,16,1,1,2,4,2,0.022065,0.002562,0.041568,0.040606,0.000354,0.04096

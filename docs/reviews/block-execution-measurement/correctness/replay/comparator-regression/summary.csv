@@ -1,0 +1,5 @@
+profile,width,test,backend,samples,mean_ms,median_ms,sd_ms,min_ms,max_ms,cv,mean_sent_bytes,mean_communication_ms,sd_communication_ms,mean_compute_ms,sd_compute_ms,layers,operation,mean_us_per_compare,compute_us_per_compare,communication_us_per_compare,max_start_skew_us,max_start_lateness_us,P0_theoretical_rounds_trials,P0_exchange_rounds_trials,P1_theoretical_rounds_trials,P1_exchange_rounds_trials
+native,8,compare1,dcf,1,0.485819,0.485819,,0.485819,0.485819,,64,0.031246,,0.454573,,1,compare-only,60.727375,56.821625,3.90575,0.05,1.048,[1],[1],[1],[1]
+native,8,compare1,pcr,1,0.260119,0.260119,,0.260119,0.260119,,560,0.240841,,0.019278,,1,compare-only,32.514874999999996,2.40975,30.105125,0.025,1.284,[8],[8],[8],[8]
+native,32,compare1,dcf,1,0.791236,0.791236,,0.791236,0.791236,,256,0.020986,,0.77025,,1,compare-only,24.726125000000003,24.0703125,0.6558125,0.062,1.185,[1],[1],[1],[1]
+native,32,compare1,pcr,1,0.171305,0.171305,,0.171305,0.171305,,2240,0.12877,,0.042535,,1,compare-only,5.35328125,1.3292187500000001,4.024062499999999,0.309,2.675,[8],[8],[8],[8]

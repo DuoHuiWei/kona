@@ -1,0 +1,4 @@
+PASS: 18 original pairs, 2 Isolated edge pairs, 8 mode/warmup pairs and executor smoke
+PASS: exact candidates, ranks and masks, per-layer accounting, material/build identities,
+      Fused/Parallel batch equivalence, affinity, legacy automatic selection and compare1
+EXCLUDED: four terminal-only historical pairs rely on changes outside this branch
