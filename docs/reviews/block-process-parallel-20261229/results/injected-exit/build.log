@@ -1,0 +1,6 @@
+[1/3] 检查并启动容器：kona-dev
+[2/3] 同步 WSL 源码到容器
+[3/3] 在容器内编译 kona.x
+make: 'kona.x' is up to date.
+[完成] kona.x 编译成功
+make: 'kona-block-process-bench.x' is up to date.

@@ -1,0 +1,58 @@
+{
+  "revision": "af2c3596f8ed8fc85cf1ee098dab7c6b75795f51",
+  "sources": {
+    "Machines/kona-block-process-bench.cpp": "f292bcc1430cdce7d7d755a1cef064d89c259557a356dc7a74481309913591c9",
+    "Machines/kona-block-process-executor.hpp": "4fec70471f59f84c82f71a64b42408135376326c3f9f490fee02a16ec3b312de",
+    "Machines/kona-cut-v3.hpp": "ada36db4ae6554acc28fc7d212ddf11a8ae1b464c26d23bc1223005a437d87b8",
+    "Machines/kona-reduced-depth-cong-topk.hpp": "6849ceaaaa4aedec19e73e546663e0e4ffacf5bc2f0679b673ec4c8a510841e1",
+    "Machines/kona-dcf-compare.hpp": "7348b03c043c4b614639c2214e77d8f9f0388eb1ad975972675fe2c7e1d6762f",
+    "Machines/kona-bench-affinity.hpp": "bb4b219bd5953dfa4a8412fc23857672f2a3a7ce4a8b9aaf92d69c1df50cbf13",
+    "Networking/Player.cpp": "63dea43b953e1f820b3fd7ee4efd09edac5f857c85e29b554ef2ceba29fba8b1",
+    "Networking/Player.h": "30214a283262042ae60252b2aa58ed1319cbfca42af049ab138cea462fdf9104",
+    "Networking/sockets.cpp": "89c49528e716f8d581337db1e1528b9d88bfaa4320d3a8e5cf5a5a5e13c81321",
+    "Networking/Server.cpp": "6d7e3e36786b53088c227a21ca1a530f111a21ae829ea3c1bd2b4c9d07d4c54a",
+    "Scripts/run-block-process-bench.py": "d433618faf7ecf2f8cd261ca5e47b3c1fb776ada455dd67870d1b1be1efd36f6",
+    "Scripts/container-network.sh": "3f63f12dd93d3b52688441ea1c223f73d2852328379ccc535c9b399c88dec7b0",
+    "Scripts/kona_network_validation.py": "b0a92985346df325783b94a781000e8cdf55eabcf33c9d94ad52eab2c17fe62a",
+    "Scripts/codex-container-build.sh": "54e2662dc1107d4dd0309c1073de7756e791172e51aed6bee708b2843fb0c96d",
+    "Makefile": "240d3e3c25daa91f9a454c901cdf1e1fcdaaa6a5f260dedaf2be03b21ea0179b"
+  },
+  "layout": "1024,1024,1024,1024",
+  "k": 5,
+  "profile": {
+    "version": "20261108-serialized-v4",
+    "action": "apply",
+    "profile": "wan",
+    "container": "kona-dev",
+    "dev": "lo",
+    "rate_per_direction": "40mbit",
+    "one_way_delay": "20ms",
+    "parent_rate": "80mbit",
+    "pacing": "serialized"
+  },
+  "fixture": "unique",
+  "measurement": "performance",
+  "material_mode": "cached-l2",
+  "chunking": "off",
+  "cpu_groups": [
+    [
+      0,
+      4,
+      8,
+      12
+    ],
+    [
+      2,
+      6,
+      10,
+      14
+    ]
+  ],
+  "binary_and_material_sha256": [
+    "987135d80db80fbbb051792c78825e903a81b09aae0415806faa98cc9907b7f2  /usr/src/Garnet/kona-block-process-bench.x",
+    "68f8d1159430a7fb45d7f0ec8bfb08490f117391686cd4d15cdd576b1117cc36  /tmp/kona-block-process-af4jw00i/Player-Data/2-fss/k0",
+    "def60b4115097d33877bb67a716f7b00f1a32b56bbba46aa71e94b014105de55  /tmp/kona-block-process-af4jw00i/Player-Data/2-fss/k1",
+    "c8181e0f3978eab587d7bd1b3c3065bec743c1a48aa82809d25e62c92e30e2fb  /tmp/kona-block-process-af4jw00i/Player-Data/2-fss/r0",
+    "d1e806ffc6fef34d0b882d594bb9575e4eff8af236ac69955f0fe84cac3ca376  /tmp/kona-block-process-af4jw00i/Player-Data/2-fss/r1"
+  ]
+}

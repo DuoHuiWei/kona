@@ -1,0 +1,2 @@
+PASS: 6 paired functional cases, each block's layers and counts, PCM rank/mask/Top-k, injected exit cleanup
+PASS: two performance smoke runs match archived Isolated counts, synthetic inputs and PCM outputs.

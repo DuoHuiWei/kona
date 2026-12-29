@@ -1,0 +1,914 @@
+{
+  "warmup": {
+    "parties": [
+      {
+        "party": 0,
+        "block_counts": [
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          }
+        ],
+        "pcm": {
+          "window": "warmup",
+          "step": "pcm",
+          "sent_bytes": "6460",
+          "exchange_rounds": "9",
+          "logical_rounds": "9",
+          "transport_actions": "18",
+          "dcf_calls": "40",
+          "comparisons": "110",
+          "communication_ms": "0.714285000",
+          "dcf_eval_ms": "0.348290000",
+          "dcf_correction_ms": "0.002237000"
+        },
+        "pcm_check": {
+          "window": "warmup",
+          "correctness": "PASS",
+          "candidate_checksum": "10073487163779459984",
+          "candidate_share_checksum": "17703285937997566990",
+          "rank_checksum": "4496131721065070857",
+          "mask_checksum": "8410498861869552144"
+        },
+        "workers": [
+          {
+            "block": 0,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939752904,
+            "block_finished_ns": 193426016249364,
+            "candidates_ready_ns": 193426019505615,
+            "pcm_started_ns": 193426019593284,
+            "finished_ns": 193426020720739,
+            "candidate_local_ns": 320,
+            "ipc_ns": 3255931,
+            "ipc_wait_ns": 3248589,
+            "pcm_local_ns": 414,
+            "candidate_share_checksum": 2328612743252242974,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "10.654985000",
+              "dcf_eval_ms": "64.943033000",
+              "dcf_correction_ms": "0.305354000"
+            },
+            "connection_total": {
+              "sent_bytes": 263788,
+              "exchange_rounds": 77,
+              "logical_rounds": 77,
+              "transport_actions": 154,
+              "dcf_calls": 7188,
+              "comparisons": 3684,
+              "communication_ms": 11.36927
+            },
+            "block_wall_ns": 76496460
+          },
+          {
+            "block": 1,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939754509,
+            "block_finished_ns": 193426016340458,
+            "candidates_ready_ns": 193426016350792,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019623932,
+            "candidate_local_ns": 238,
+            "ipc_ns": 10096,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 16413624426341483293,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "8.744556000",
+              "dcf_eval_ms": "66.985990000",
+              "dcf_correction_ms": "0.300608000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 8.744556
+            },
+            "block_wall_ns": 76585949
+          },
+          {
+            "block": 2,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939756050,
+            "block_finished_ns": 193426017801694,
+            "candidates_ready_ns": 193426017811308,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019650197,
+            "candidate_local_ns": 212,
+            "ipc_ns": 9402,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 5007170297514197824,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "9.725971000",
+              "dcf_eval_ms": "67.361262000",
+              "dcf_correction_ms": "0.400777000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 9.725971
+            },
+            "block_wall_ns": 78045644
+          },
+          {
+            "block": 3,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939752382,
+            "block_finished_ns": 193426019468733,
+            "candidates_ready_ns": 193426019492247,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019664149,
+            "candidate_local_ns": 230,
+            "ipc_ns": 23284,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 12484960577092135006,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "13.697212000",
+              "dcf_eval_ms": "65.125143000",
+              "dcf_correction_ms": "0.323818000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 13.697212
+            },
+            "block_wall_ns": 79716351
+          }
+        ],
+        "total": {
+          "sent_bytes": 1035772,
+          "exchange_rounds": 281,
+          "logical_rounds": 281,
+          "transport_actions": 562,
+          "dcf_calls": 28632,
+          "comparisons": 14406
+        },
+        "block_critical_path_logical_rounds": 68,
+        "pcm_logical_rounds": 9,
+        "critical_path_logical_rounds": 77,
+        "online_ns": 81030495,
+        "pcm_ns": 1127455,
+        "pcm_gate_wait_ns": 87669
+      },
+      {
+        "party": 1,
+        "block_counts": [
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          }
+        ],
+        "pcm": {
+          "window": "warmup",
+          "step": "pcm",
+          "sent_bytes": "6460",
+          "exchange_rounds": "9",
+          "logical_rounds": "9",
+          "transport_actions": "18",
+          "dcf_calls": "40",
+          "comparisons": "110",
+          "communication_ms": "0.692152000",
+          "dcf_eval_ms": "0.349738000",
+          "dcf_correction_ms": "0.002146000"
+        },
+        "pcm_check": {
+          "window": "warmup",
+          "correctness": "PASS",
+          "candidate_checksum": "10073487163779459984",
+          "candidate_share_checksum": "10322666486509646099",
+          "rank_checksum": "4496131721065070857",
+          "mask_checksum": "8410498861869552144"
+        },
+        "workers": [
+          {
+            "block": 0,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939752520,
+            "block_finished_ns": 193426016306101,
+            "candidates_ready_ns": 193426019557447,
+            "pcm_started_ns": 193426019600317,
+            "finished_ns": 193426020693669,
+            "candidate_local_ns": 326,
+            "ipc_ns": 3251020,
+            "ipc_wait_ns": 3244582,
+            "pcm_local_ns": 588,
+            "candidate_share_checksum": 15632592970097209170,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "7.113856000",
+              "dcf_eval_ms": "68.514323000",
+              "dcf_correction_ms": "0.312745000"
+            },
+            "connection_total": {
+              "sent_bytes": 263788,
+              "exchange_rounds": 77,
+              "logical_rounds": 77,
+              "transport_actions": 154,
+              "dcf_calls": 7188,
+              "comparisons": 3684,
+              "communication_ms": 7.806008
+            },
+            "block_wall_ns": 76553581
+          },
+          {
+            "block": 1,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939761685,
+            "block_finished_ns": 193426016413678,
+            "candidates_ready_ns": 193426016422318,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019640376,
+            "candidate_local_ns": 291,
+            "ipc_ns": 8349,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 11865302582139767628,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "9.304936000",
+              "dcf_eval_ms": "66.510075000",
+              "dcf_correction_ms": "0.313899000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 9.304936
+            },
+            "block_wall_ns": 76651993
+          },
+          {
+            "block": 2,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939761686,
+            "block_finished_ns": 193426017738499,
+            "candidates_ready_ns": 193426017748263,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019665152,
+            "candidate_local_ns": 233,
+            "ipc_ns": 9531,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 210920357785994692,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "9.646267000",
+              "dcf_eval_ms": "67.455496000",
+              "dcf_correction_ms": "0.311245000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 9.646267
+            },
+            "block_wall_ns": 77976813
+          },
+          {
+            "block": 3,
+            "release_ns": 193425939690244,
+            "started_ns": 193425939752813,
+            "block_finished_ns": 193426019535845,
+            "candidates_ready_ns": 193426019546390,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426019683046,
+            "candidate_local_ns": 435,
+            "ipc_ns": 10110,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 17750741342293446858,
+            "block_metric": {
+              "window": "warmup",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "7.449028000",
+              "dcf_eval_ms": "71.471363000",
+              "dcf_correction_ms": "0.328112000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 7.449028
+            },
+            "block_wall_ns": 79783032
+          }
+        ],
+        "total": {
+          "sent_bytes": 1035772,
+          "exchange_rounds": 281,
+          "logical_rounds": 281,
+          "transport_actions": 562,
+          "dcf_calls": 28632,
+          "comparisons": 14406
+        },
+        "block_critical_path_logical_rounds": 68,
+        "pcm_logical_rounds": 9,
+        "critical_path_logical_rounds": 77,
+        "online_ns": 81003425,
+        "pcm_ns": 1093352,
+        "pcm_gate_wait_ns": 42870
+      }
+    ],
+    "online_ms": 81.030495,
+    "start_skew_ms": 0.009304,
+    "block_phase_ms": 79.845601,
+    "collection_tail_ms": 0.021602,
+    "candidate_barrier_tail_ms": 0.035837,
+    "pcm_wall_ms": 1.127455,
+    "critical_party": 0,
+    "max_individual_block_ms": 79.783032
+  },
+  "formal": {
+    "parties": [
+      {
+        "party": 0,
+        "block_counts": [
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          }
+        ],
+        "pcm": {
+          "window": "formal",
+          "step": "pcm",
+          "sent_bytes": "6460",
+          "exchange_rounds": "9",
+          "logical_rounds": "9",
+          "transport_actions": "18",
+          "dcf_calls": "40",
+          "comparisons": "110",
+          "communication_ms": "0.621099000",
+          "dcf_eval_ms": "0.375969000",
+          "dcf_correction_ms": "0.001471000"
+        },
+        "pcm_check": {
+          "window": "formal",
+          "correctness": "PASS",
+          "candidate_checksum": "10073487163779459984",
+          "candidate_share_checksum": "17703285937997566990",
+          "rank_checksum": "4496131721065070857",
+          "mask_checksum": "8410498861869552144"
+        },
+        "workers": [
+          {
+            "block": 0,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040929181,
+            "block_finished_ns": 193426118841101,
+            "candidates_ready_ns": 193426119055847,
+            "pcm_started_ns": 193426119182956,
+            "finished_ns": 193426120241482,
+            "candidate_local_ns": 262,
+            "ipc_ns": 214484,
+            "ipc_wait_ns": 211208,
+            "pcm_local_ns": 335,
+            "candidate_share_checksum": 2328612743252242974,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "7.687734000",
+              "dcf_eval_ms": "69.633842000",
+              "dcf_correction_ms": "0.134864000"
+            },
+            "connection_total": {
+              "sent_bytes": 263788,
+              "exchange_rounds": 77,
+              "logical_rounds": 77,
+              "transport_actions": 154,
+              "dcf_calls": 7188,
+              "comparisons": 3684,
+              "communication_ms": 8.308833
+            },
+            "block_wall_ns": 77911920
+          },
+          {
+            "block": 1,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040843481,
+            "block_finished_ns": 193426119037856,
+            "candidates_ready_ns": 193426119052093,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119163057,
+            "candidate_local_ns": 261,
+            "ipc_ns": 13976,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 16413624426341483293,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "7.753598000",
+              "dcf_eval_ms": "69.816962000",
+              "dcf_correction_ms": "0.137186000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 7.753598
+            },
+            "block_wall_ns": 78194375
+          },
+          {
+            "block": 2,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040846914,
+            "block_finished_ns": 193426117627905,
+            "candidates_ready_ns": 193426117629280,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119184283,
+            "candidate_local_ns": 254,
+            "ipc_ns": 1121,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 5007170297514197824,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "8.253790000",
+              "dcf_eval_ms": "67.914470000",
+              "dcf_correction_ms": "0.151837000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 8.25379
+            },
+            "block_wall_ns": 76780991
+          },
+          {
+            "block": 3,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040857107,
+            "block_finished_ns": 193426116970000,
+            "candidates_ready_ns": 193426116973855,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119199748,
+            "candidate_local_ns": 332,
+            "ipc_ns": 3523,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 12484960577092135006,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "8.172470000",
+              "dcf_eval_ms": "67.213028000",
+              "dcf_correction_ms": "0.187065000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 8.17247
+            },
+            "block_wall_ns": 76112893
+          }
+        ],
+        "total": {
+          "sent_bytes": 1035772,
+          "exchange_rounds": 281,
+          "logical_rounds": 281,
+          "transport_actions": 562,
+          "dcf_calls": 28632,
+          "comparisons": 14406
+        },
+        "block_critical_path_logical_rounds": 68,
+        "pcm_logical_rounds": 9,
+        "critical_path_logical_rounds": 77,
+        "online_ns": 79430605,
+        "pcm_ns": 1058526,
+        "pcm_gate_wait_ns": 127109
+      },
+      {
+        "party": 1,
+        "block_counts": [
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          },
+          {
+            "sent_bytes": 257328,
+            "exchange_rounds": 68,
+            "logical_rounds": 68,
+            "transport_actions": 136,
+            "dcf_calls": 7148,
+            "comparisons": 3574
+          }
+        ],
+        "pcm": {
+          "window": "formal",
+          "step": "pcm",
+          "sent_bytes": "6460",
+          "exchange_rounds": "9",
+          "logical_rounds": "9",
+          "transport_actions": "18",
+          "dcf_calls": "40",
+          "comparisons": "110",
+          "communication_ms": "0.732942000",
+          "dcf_eval_ms": "0.359709000",
+          "dcf_correction_ms": "0.001294000"
+        },
+        "pcm_check": {
+          "window": "formal",
+          "correctness": "PASS",
+          "candidate_checksum": "10073487163779459984",
+          "candidate_share_checksum": "10322666486509646099",
+          "rank_checksum": "4496131721065070857",
+          "mask_checksum": "8410498861869552144"
+        },
+        "workers": [
+          {
+            "block": 0,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040853591,
+            "block_finished_ns": 193426118907241,
+            "candidates_ready_ns": 193426119118488,
+            "pcm_started_ns": 193426119155503,
+            "finished_ns": 193426120291673,
+            "candidate_local_ns": 256,
+            "ipc_ns": 210991,
+            "ipc_wait_ns": 207859,
+            "pcm_local_ns": 357,
+            "candidate_share_checksum": 15632592970097209170,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "10.959931000",
+              "dcf_eval_ms": "66.388918000",
+              "dcf_correction_ms": "0.143093000"
+            },
+            "connection_total": {
+              "sent_bytes": 263788,
+              "exchange_rounds": 77,
+              "logical_rounds": 77,
+              "transport_actions": 154,
+              "dcf_calls": 7188,
+              "comparisons": 3684,
+              "communication_ms": 11.692872999999999
+            },
+            "block_wall_ns": 78053650
+          },
+          {
+            "block": 1,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040846478,
+            "block_finished_ns": 193426119102968,
+            "candidates_ready_ns": 193426119111414,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119171662,
+            "candidate_local_ns": 219,
+            "ipc_ns": 8227,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 11865302582139767628,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "7.891909000",
+              "dcf_eval_ms": "69.755418000",
+              "dcf_correction_ms": "0.129660000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 7.891909
+            },
+            "block_wall_ns": 78256490
+          },
+          {
+            "block": 2,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040928809,
+            "block_finished_ns": 193426117623573,
+            "candidates_ready_ns": 193426117625406,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119226676,
+            "candidate_local_ns": 242,
+            "ipc_ns": 1591,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 210920357785994692,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "8.816013000",
+              "dcf_eval_ms": "67.207750000",
+              "dcf_correction_ms": "0.168377000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 8.816013
+            },
+            "block_wall_ns": 76694764
+          },
+          {
+            "block": 3,
+            "release_ns": 193426040810877,
+            "started_ns": 193426040833627,
+            "block_finished_ns": 193426117083901,
+            "candidates_ready_ns": 193426117085516,
+            "pcm_started_ns": 0,
+            "finished_ns": 193426119207987,
+            "candidate_local_ns": 242,
+            "ipc_ns": 1373,
+            "ipc_wait_ns": 0,
+            "pcm_local_ns": 0,
+            "candidate_share_checksum": 17750741342293446858,
+            "block_metric": {
+              "window": "formal",
+              "step": "block",
+              "sent_bytes": "257328",
+              "exchange_rounds": "68",
+              "logical_rounds": "68",
+              "transport_actions": "136",
+              "dcf_calls": "7148",
+              "comparisons": "3574",
+              "communication_ms": "6.930691000",
+              "dcf_eval_ms": "68.660244000",
+              "dcf_correction_ms": "0.152838000"
+            },
+            "connection_total": {
+              "sent_bytes": 257328,
+              "exchange_rounds": 68,
+              "logical_rounds": 68,
+              "transport_actions": 136,
+              "dcf_calls": 7148,
+              "comparisons": 3574,
+              "communication_ms": 6.930691
+            },
+            "block_wall_ns": 76250274
+          }
+        ],
+        "total": {
+          "sent_bytes": 1035772,
+          "exchange_rounds": 281,
+          "logical_rounds": 281,
+          "transport_actions": 562,
+          "dcf_calls": 28632,
+          "comparisons": 14406
+        },
+        "block_critical_path_logical_rounds": 68,
+        "pcm_logical_rounds": 9,
+        "critical_path_logical_rounds": 77,
+        "online_ns": 79480796,
+        "pcm_ns": 1136170,
+        "pcm_gate_wait_ns": 37015
+      }
+    ],
+    "online_ms": 79.480796,
+    "start_skew_ms": 0.095554,
+    "block_phase_ms": 78.292091,
+    "collection_tail_ms": 0.01552,
+    "candidate_barrier_tail_ms": 0.037015,
+    "pcm_wall_ms": 1.13617,
+    "critical_party": 1,
+    "max_individual_block_ms": 78.25649
+  }
+}

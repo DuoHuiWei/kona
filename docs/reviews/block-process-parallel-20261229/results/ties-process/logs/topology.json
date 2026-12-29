@@ -1,0 +1,68 @@
+{
+  "workers": [
+    {
+      "cpu": 0,
+      "package": "0",
+      "core": "0",
+      "thread_siblings_list": "0-1",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 2,
+      "package": "0",
+      "core": "1",
+      "thread_siblings_list": "2-3",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 4,
+      "package": "0",
+      "core": "2",
+      "thread_siblings_list": "4-5",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 6,
+      "package": "0",
+      "core": "3",
+      "thread_siblings_list": "6-7",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 8,
+      "package": "0",
+      "core": "4",
+      "thread_siblings_list": "8-9",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 10,
+      "package": "0",
+      "core": "5",
+      "thread_siblings_list": "10-11",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 12,
+      "package": "0",
+      "core": "6",
+      "thread_siblings_list": "12-13",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 14,
+      "package": "0",
+      "core": "7",
+      "thread_siblings_list": "14-15",
+      "core_type": "UNKNOWN"
+    }
+  ],
+  "supervisor_cpu": 16,
+  "host_physical_mapping": "UNKNOWN",
+  "ports": [
+    21642,
+    21644,
+    21646,
+    21648
+  ]
+}

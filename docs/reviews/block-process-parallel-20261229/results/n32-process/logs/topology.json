@@ -1,0 +1,38 @@
+{
+  "workers": [
+    {
+      "cpu": 0,
+      "package": "0",
+      "core": "0",
+      "thread_siblings_list": "0-1",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 2,
+      "package": "0",
+      "core": "1",
+      "thread_siblings_list": "2-3",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 4,
+      "package": "0",
+      "core": "2",
+      "thread_siblings_list": "4-5",
+      "core_type": "UNKNOWN"
+    },
+    {
+      "cpu": 6,
+      "package": "0",
+      "core": "3",
+      "thread_siblings_list": "6-7",
+      "core_type": "UNKNOWN"
+    }
+  ],
+  "supervisor_cpu": 8,
+  "host_physical_mapping": "UNKNOWN",
+  "ports": [
+    25754,
+    25756
+  ]
+}

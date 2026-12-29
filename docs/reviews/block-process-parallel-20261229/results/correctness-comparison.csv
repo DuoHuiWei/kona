@@ -1,0 +1,13 @@
+run,party,sent_bytes,exchange_rounds,logical_rounds,transport_actions,dcf_calls,comparisons,critical_path_rounds
+n32-process,0,5136,38,38,76,164,82,20
+n32-process,1,5136,38,38,76,164,82,20
+n48-process,0,9816,81,81,162,224,148,27
+n48-process,1,9816,81,81,162,224,148,27
+n65-process,0,12912,87,87,174,310,191,33
+n65-process,1,12912,87,87,174,310,191,33
+n64-process,0,19708,89,89,178,408,294,29
+n64-process,1,19708,89,89,178,408,294,29
+ties-process,0,12912,87,87,174,310,191,33
+ties-process,1,12912,87,87,174,310,191,33
+k1-process,0,96,4,4,8,8,4,4
+k1-process,1,96,4,4,8,8,4,4

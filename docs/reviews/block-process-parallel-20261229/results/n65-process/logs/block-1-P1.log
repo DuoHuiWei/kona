@@ -1,0 +1,17 @@
+PROCESS_WORKER pid=149861 party=1 block=1 cpu=6 core=3 port=21106 setup_ns=1044864 fixture_checksum=13619557540968790757 input_share_checksum=10636908373250087520 block_input_checksum=530184873823539716 plan_comparisons=35
+PROCESS_WINDOW window=warmup release_ns=193405226855877 started_ns=193405226923681 block_finished_ns=193405229941839 candidates_ready_ns=193405229944083 pcm_started_ns=0 finished_ns=193405230443798 candidate_local_ns=195 ipc_ns=2049 ipc_wait_ns=0 pcm_local_ns=0 candidate_share_checksum=5611080518153818425
+PROCESS_METRIC window=warmup step=block sent_bytes=2520 exchange_rounds=18 logical_rounds=18 transport_actions=36 dcf_calls=70 comparisons=35 communication_ms=1.850925000 dcf_eval_ms=0.920334000 dcf_correction_ms=0.184676000
+PROCESS_METRIC window=warmup step=pcm sent_bytes=0 exchange_rounds=0 logical_rounds=0 transport_actions=0 dcf_calls=0 comparisons=0 communication_ms=0.000000000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000
+PROCESS_WINDOW window=formal release_ns=193405251368868 started_ns=193405251423421 block_finished_ns=193405253611724 candidates_ready_ns=193405253614323 pcm_started_ns=0 finished_ns=193405254625355 candidate_local_ns=215 ipc_ns=2384 ipc_wait_ns=0 pcm_local_ns=0 candidate_share_checksum=5611080518153818425
+PROCESS_METRIC window=formal step=block sent_bytes=2520 exchange_rounds=18 logical_rounds=18 transport_actions=36 dcf_calls=70 comparisons=35 communication_ms=1.481699000 dcf_eval_ms=0.667435000 dcf_correction_ms=0.009571000
+PROCESS_METRIC window=formal step=pcm sent_bytes=0 exchange_rounds=0 logical_rounds=0 transport_actions=0 dcf_calls=0 comparisons=0 communication_ms=0.000000000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000
+PROCESS_LAYER window=formal layer=0 pairs=8 checksum=14290157132584853853 correctness=PASS
+PROCESS_LAYER window=formal layer=1 pairs=8 checksum=7255747454022615757 correctness=PASS
+PROCESS_LAYER window=formal layer=2 pairs=4 checksum=8757626186180577497 correctness=PASS
+PROCESS_LAYER window=formal layer=3 pairs=6 checksum=453719420609725423 correctness=PASS
+PROCESS_LAYER window=formal layer=4 pairs=2 checksum=17267019626650492708 correctness=PASS
+PROCESS_LAYER window=formal layer=5 pairs=2 checksum=12366316889233794586 correctness=PASS
+PROCESS_LAYER window=formal layer=6 pairs=3 checksum=8258212725442082127 correctness=PASS
+PROCESS_LAYER window=formal layer=7 pairs=1 checksum=1880409160372777106 correctness=PASS
+PROCESS_LAYER window=formal layer=8 pairs=1 checksum=11312487133141634206 correctness=PASS
+PROCESS_CHECK correctness=PASS local_candidates=PASS layer_correctness=PASS checked_pairs=35

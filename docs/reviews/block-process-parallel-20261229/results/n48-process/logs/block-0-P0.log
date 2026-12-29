@@ -1,0 +1,28 @@
+BENCH_AFFINITY party=0 cpu=0 source=cpp_bench affinity_check=PASS package=0 core=0 thread_siblings=0-1 physical_core_separation=VISIBLE_TOPOLOGY_PASS core_exclusivity=NOT_VERIFIED
+PROCESS_WORKER pid=149478 party=0 block=0 cpu=0 core=0 port=21766 setup_ns=1802690 fixture_checksum=16967542978864224045 input_share_checksum=7880490886323646620 block_input_checksum=13099239843506218483 plan_comparisons=25
+PROCESS_WINDOW window=warmup release_ns=193400587791111 started_ns=193400587899110 block_finished_ns=193400590653589 candidates_ready_ns=193400590845780 pcm_started_ns=193400590875992 finished_ns=193400591858983 candidate_local_ns=249 ipc_ns=191942 ipc_wait_ns=188244 pcm_local_ns=281 candidate_share_checksum=13994249938298526070
+PROCESS_INBOX window=warmup block=0 share_checksum=13994249938298526070
+PROCESS_INBOX window=warmup block=1 share_checksum=3282881873060654336
+PROCESS_INBOX window=warmup block=2 share_checksum=16582670265252395802
+PROCESS_INBOX window=warmup block=3 share_checksum=1122429367859977859
+PROCESS_METRIC window=warmup step=block sent_bytes=1800 exchange_rounds=18 logical_rounds=18 transport_actions=36 dcf_calls=50 comparisons=25 communication_ms=1.838576000 dcf_eval_ms=0.553149000 dcf_correction_ms=0.314031000
+PROCESS_METRIC window=warmup step=pcm sent_bytes=2616 exchange_rounds=9 logical_rounds=9 transport_actions=18 dcf_calls=24 comparisons=48 communication_ms=0.698304000 dcf_eval_ms=0.252185000 dcf_correction_ms=0.001647000
+PROCESS_WINDOW window=formal release_ns=193400612147433 started_ns=193400612201914 block_finished_ns=193400614453961 candidates_ready_ns=193400614457668 pcm_started_ns=193400614489647 finished_ns=193400615340028 candidate_local_ns=169 ipc_ns=3538 ipc_wait_ns=1203 pcm_local_ns=226 candidate_share_checksum=13994249938298526070
+PROCESS_INBOX window=formal block=0 share_checksum=13994249938298526070
+PROCESS_INBOX window=formal block=1 share_checksum=3282881873060654336
+PROCESS_INBOX window=formal block=2 share_checksum=16582670265252395802
+PROCESS_INBOX window=formal block=3 share_checksum=1122429367859977859
+PROCESS_METRIC window=formal step=block sent_bytes=1800 exchange_rounds=18 logical_rounds=18 transport_actions=36 dcf_calls=50 comparisons=25 communication_ms=1.697200000 dcf_eval_ms=0.515604000 dcf_correction_ms=0.008853000
+PROCESS_METRIC window=formal step=pcm sent_bytes=2616 exchange_rounds=9 logical_rounds=9 transport_actions=18 dcf_calls=24 comparisons=48 communication_ms=0.612399000 dcf_eval_ms=0.213075000 dcf_correction_ms=0.001015000
+PROCESS_LAYER window=formal layer=0 pairs=6 checksum=17946621591179352183 correctness=PASS
+PROCESS_LAYER window=formal layer=1 pairs=6 checksum=15575765511667224695 correctness=PASS
+PROCESS_LAYER window=formal layer=2 pairs=3 checksum=18212966058866288191 correctness=PASS
+PROCESS_LAYER window=formal layer=3 pairs=3 checksum=11356036138128523458 correctness=PASS
+PROCESS_LAYER window=formal layer=4 pairs=1 checksum=17149465286637359768 correctness=PASS
+PROCESS_LAYER window=formal layer=5 pairs=1 checksum=13280435432249124739 correctness=PASS
+PROCESS_LAYER window=formal layer=6 pairs=3 checksum=4816908138705918046 correctness=PASS
+PROCESS_LAYER window=formal layer=7 pairs=1 checksum=9372033481882077710 correctness=PASS
+PROCESS_LAYER window=formal layer=8 pairs=1 checksum=9874454950474271739 correctness=PASS
+PROCESS_PCM window=warmup correctness=PASS candidate_checksum=6489800802544811242 candidate_share_checksum=17344165065819386924 rank_checksum=11886031427682543673 mask_checksum=17237414926443703004
+PROCESS_PCM window=formal correctness=PASS candidate_checksum=6489800802544811242 candidate_share_checksum=17344165065819386924 rank_checksum=11886031427682543673 mask_checksum=17237414926443703004
+PROCESS_CHECK correctness=PASS local_candidates=PASS layer_correctness=PASS checked_pairs=25

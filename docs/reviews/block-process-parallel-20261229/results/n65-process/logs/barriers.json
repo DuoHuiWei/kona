@@ -1,0 +1,14 @@
+[
+  {
+    "window": "warmup",
+    "start_ns": 193405226855877,
+    "pcm_release_ns": 193405230404598,
+    "finished_barrier_ns": 193405231287710
+  },
+  {
+    "window": "formal",
+    "start_ns": 193405251368868,
+    "pcm_release_ns": 193405254532056,
+    "finished_barrier_ns": 193405255586259
+  }
+]

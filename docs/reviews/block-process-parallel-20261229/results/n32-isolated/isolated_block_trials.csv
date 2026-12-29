@@ -1,0 +1,3 @@
+case,layout,trial,block,length,P0_online_ms,P1_online_ms,block_critical_ms,sent_bytes,theoretical_rounds,exchange_rounds,transport_actions,dcf_evaluate_calls,items
+layout-01,"16,16",1,0,16,2.047334,2.104348,2.104348,2520,18,18,36,70,35
+layout-01,"16,16",1,1,16,1.933064,1.878584,1.933064,2520,18,18,36,70,35

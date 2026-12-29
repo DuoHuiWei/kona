@@ -1,0 +1,15 @@
+{
+  "codes": [
+    -9,
+    -9,
+    -9,
+    -9
+  ],
+  "supervisor_terminated": [
+    0,
+    1,
+    2
+  ],
+  "injected_exit": true,
+  "survivors": []
+}

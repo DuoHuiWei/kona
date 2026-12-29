@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/usr/src/Garnet/Scripts/run-block-process-bench.py", line 539, in <module>
+    main()
+  File "/usr/src/Garnet/Scripts/run-block-process-bench.py", line 532, in main
+    inside(args)
+  File "/usr/src/Garnet/Scripts/run-block-process-bench.py", line 213, in inside
+    live()
+  File "/usr/src/Garnet/Scripts/run-block-process-bench.py", line 163, in live
+    raise RuntimeError(f"worker {i} exit {code}")
+RuntimeError: worker 3 exit -9

@@ -1,0 +1,2 @@
+BENCH_AFFINITY party=1 cpu=2 source=cpp_bench affinity_check=PASS package=0 core=1 thread_siblings=2-3 physical_core_separation=VISIBLE_TOPOLOGY_PASS core_exclusivity=NOT_VERIFIED
+PROCESS_WORKER pid=151341 party=1 block=0 cpu=2 core=1 port=28362 setup_ns=902460 fixture_checksum=7594140322755457181 input_share_checksum=8263413313146257037 block_input_checksum=9413811622835616456 plan_comparisons=35

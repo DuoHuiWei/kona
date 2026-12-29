@@ -1,0 +1,1 @@
+PROCESS_WORKER pid=151342 party=0 block=1 cpu=4 core=2 port=28364 setup_ns=1730264 fixture_checksum=7594140322755457181 input_share_checksum=558908957621681451 block_input_checksum=91348325061419150 plan_comparisons=35

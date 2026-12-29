@@ -1,0 +1,38 @@
+[
+  {
+    "block": 0,
+    "p0_pid": 150603,
+    "p1_pid": 150604,
+    "p0_local": 54484,
+    "p1_local": 21643,
+    "p0_to_p1_class": "1:20",
+    "p1_to_p0_class": "1:10"
+  },
+  {
+    "block": 1,
+    "p0_pid": 150605,
+    "p1_pid": 150609,
+    "p0_local": 33970,
+    "p1_local": 21645,
+    "p0_to_p1_class": "1:20",
+    "p1_to_p0_class": "1:10"
+  },
+  {
+    "block": 2,
+    "p0_pid": 150614,
+    "p1_pid": 150615,
+    "p0_local": 56878,
+    "p1_local": 21647,
+    "p0_to_p1_class": "1:20",
+    "p1_to_p0_class": "1:10"
+  },
+  {
+    "block": 3,
+    "p0_pid": 150618,
+    "p1_pid": 150621,
+    "p0_local": 44678,
+    "p1_local": 21649,
+    "p0_to_p1_class": "1:20",
+    "p1_to_p0_class": "1:10"
+  }
+]
