@@ -1,0 +1,4 @@
+# Preserve the experiment's original line endings and whitespace.
+rank-verified/** -text -whitespace
+component-only-changes.diff -text -whitespace
+review-build.log -text -whitespace

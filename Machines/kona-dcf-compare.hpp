@@ -2,6 +2,7 @@
 #define MACHINES_KONA_DCF_COMPARE_HPP_
 
 #include "kona-bench-config.hpp"
+#include "kona-local-executor.hpp"
 #include "offline-online-exp/native-dcf-material.hpp"
 #include <cassert>
 #include <array>
@@ -110,21 +111,14 @@ private:
         }
     }
 
-    void evaluate_batch(
-            const std::vector<SignedZ2<K>>& xs,
-            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys)
+    // State arrays are sized by the coordination thread. Each range owns
+    // disjoint indices and uses an evaluator-local PRNG and scratch seed.
+    void evaluate_range(const std::vector<SignedZ2<K>>& xs,
+            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys,
+            size_t begin, size_t end, PRNG& prng, octet* tmp_seed)
     {
-        auto start = std::chrono::steady_clock::now();
-        const size_t batch_size = xs.size();
-        stats.evaluate_calls += batch_size;
-
-        outputs.resize(batch_size);
-        batch_seeds.resize(batch_size);
-        batch_tmp_t.resize(batch_size);
-        batch_tmp_v.resize(batch_size);
-
         int b = playerno;
-        for (size_t idx = 0; idx < batch_size; idx++)
+        for (size_t idx = begin; idx < end; idx++)
         {
             batch_seeds[idx] = fresh_keys ? KonaDealerDcf::encode_seed(fresh_keys[idx / 2].seed) :
                     cache.initial_seed;
@@ -135,7 +129,7 @@ private:
         for (int i = 0; i < (fresh_keys ? K : K - 1); i++)
         {
             const Node legacy = fresh_keys ? Node{} : cache.nodes.at(i);
-            for (size_t idx = 0; idx < batch_size; idx++)
+            for (size_t idx = begin; idx < end; idx++)
             {
                 const auto* fresh = fresh_keys ? &fresh_keys[idx / 2].nodes[i] : nullptr;
                 const Node node = fresh ? Node{fresh->scw, fresh->vcw, fresh->tcw0, fresh->tcw1} : legacy;
@@ -170,7 +164,7 @@ private:
             }
         }
 
-        for (size_t idx = 0; idx < batch_size; idx++)
+        for (size_t idx = begin; idx < end; idx++)
         {
             prng.SetSeed(batch_seeds[idx].data());
             uint64_t convert0 = prng.get_word();
@@ -180,6 +174,28 @@ private:
                     (batch_tmp_v[idx] + term);
             outputs[idx] = Z2<K>(static_cast<mp_limb_t>(out));
         }
+
+    }
+
+    void evaluate_batch(const std::vector<SignedZ2<K>>& xs,
+            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys,
+            KonaLocal::Executor* executor)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        const size_t batch_size = xs.size();
+        stats.evaluate_calls += batch_size;
+        outputs.resize(batch_size);
+        batch_seeds.resize(batch_size);
+        batch_tmp_t.resize(batch_size);
+        batch_tmp_v.resize(batch_size);
+        if (executor)
+            executor->parallel_for(batch_size / 2, [&](size_t, size_t begin, size_t end) {
+                thread_local PRNG worker_prng;
+                octet worker_seed[LAMBDA_BYTES];
+                evaluate_range(xs, outputs, fresh_keys, 2 * begin, 2 * end, worker_prng, worker_seed);
+            });
+        else
+            evaluate_range(xs, outputs, fresh_keys, 0, batch_size, prng, tmp_seed);
 
         auto end = std::chrono::steady_clock::now();
         stats.evaluate_time += end - start;
@@ -241,8 +257,11 @@ public:
             const std::vector<int>& compare_idx_vec,
             std::vector<Z2<K>>& compare_res,
             bool greater_than,
-            size_t chunk_size = KonaBenchConfig::dcf_chunk())
+            size_t chunk_size = KonaBenchConfig::dcf_chunk(),
+            KonaLocal::Executor* executor = nullptr)
     {
+        if (executor && (KonaDealerDcf::active || KonaBenchConfig::chunking_enabled()))
+            throw std::invalid_argument("local parallel DCF requires cached material and chunking off");
         assert(compare_idx_vec.size() && compare_idx_vec.size() == compare_res.size());
         const int size_res = int(compare_idx_vec.size() / 2);
 
@@ -284,25 +303,31 @@ public:
                 compare_eval_inputs[2 * i + 1] += 1LL << (K - 1);
             }
 
-            evaluate_batch(compare_eval_inputs, compare_eval_outputs, fresh);
+            evaluate_batch(compare_eval_inputs, compare_eval_outputs, fresh, executor);
 
-            bigint r_tmp;
-            for (int i = 0; i < len; i++)
-            {
-                SignedZ2<K> dcf_u = compare_eval_outputs[2 * i];
-                SignedZ2<K> dcf_v = compare_eval_outputs[2 * i + 1];
-                SignedZ2<K> revealed_shifted = compare_eval_inputs[2 * i + 1];
+            auto correct_range = [&](size_t, size_t begin, size_t end) {
+                bigint r_tmp;
+                for (size_t i = begin; i < end; i++)
+                {
+                    SignedZ2<K> dcf_u = compare_eval_outputs[2 * i];
+                    SignedZ2<K> dcf_v = compare_eval_outputs[2 * i + 1];
+                    SignedZ2<K> revealed_shifted = compare_eval_inputs[2 * i + 1];
 
-                if (revealed_shifted.get_bit(K - 1))
-                    r_tmp = bigint(dcf_v - dcf_u + playerno);
-                else
-                    r_tmp = bigint(dcf_v - dcf_u);
+                    if (revealed_shifted.get_bit(K - 1))
+                        r_tmp = bigint(dcf_v - dcf_u + playerno);
+                    else
+                        r_tmp = bigint(dcf_v - dcf_u);
 
-                compare_res[2 * (offset + i)] =
-                        Z2<K>(SignedZ2<K>(playerno) - r_tmp);
-                compare_res[2 * (offset + i) + 1] =
-                        compare_res[2 * (offset + i)];
-            }
+                    compare_res[2 * (offset + i)] =
+                            Z2<K>(SignedZ2<K>(playerno) - r_tmp);
+                    compare_res[2 * (offset + i) + 1] =
+                            compare_res[2 * (offset + i)];
+                }
+            };
+            if (executor)
+                executor->parallel_for(len, correct_range);
+            else
+                correct_range(0, 0, len);
         }
     }
 
@@ -311,7 +336,8 @@ public:
             const std::vector<int>& compare_idx_vec,
             std::vector<Z2<K>>& compare_res,
             bool greater_than,
-            size_t chunk_size = KonaBenchConfig::dcf_chunk())
+            size_t chunk_size = KonaBenchConfig::dcf_chunk(),
+            KonaLocal::Executor* executor = nullptr)
     {
         assert(compare_idx_vec.size() && compare_idx_vec.size() == compare_res.size());
         const int size_res = int(compare_idx_vec.size() / 2);
@@ -324,7 +350,7 @@ public:
             identity_idx[i] = i;
         compare_in_vec(
                 first_component, identity_idx, compare_res,
-                greater_than, chunk_size);
+                greater_than, chunk_size, executor);
     }
 };
 

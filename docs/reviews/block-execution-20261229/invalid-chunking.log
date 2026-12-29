@@ -1,0 +1,12 @@
+usage: run-cut-v3-bench.py [-h] --n N --k K
+                           [--profile {lan,wan,mid-lan,mid-wan,super-dc}]
+                           [--repeats REPEATS] [--timeout TIMEOUT]
+                           [--chunking {on,off}] [--blocks BLOCKS]
+                           [--block-sizes BLOCK_SIZES]
+                           [--scopes {topk,terminal} [{topk,terminal} ...]]
+                           [--block-execution {isolated,fused,parallel}]
+                           [--block-backend {dcf}] [--cores-per-party {1,2,4}]
+                           [--p0-cpus P0_CPUS] [--p1-cpus P1_CPUS]
+                           [--fixture {unique,ties}] [--output OUTPUT]
+                           [--dry-run]
+run-cut-v3-bench.py: error: block execution requires --scopes topk --chunking off --block-backend dcf

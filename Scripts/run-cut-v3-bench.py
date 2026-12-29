@@ -43,11 +43,45 @@ def cli():
     parser.add_argument("--chunking", choices=("on", "off"), default="off")
     parser.add_argument("--blocks", action="append", default=[])
     parser.add_argument("--block-sizes", action="append", default=[])
+    parser.add_argument("--scopes", nargs="+", choices=("topk",), default=["topk"])
+    parser.add_argument("--block-execution", choices=("isolated", "fused", "parallel"))
+    parser.add_argument("--block-backend", choices=("dcf",))
+    parser.add_argument("--cores-per-party", type=int, choices=(1, 2, 4))
+    parser.add_argument("--p0-cpus", help="Comma-separated CPU list starting with 0")
+    parser.add_argument("--p1-cpus", help="Comma-separated CPU list starting with 2")
+    parser.add_argument("--fixture", choices=("unique", "ties"))
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     if not 1 <= args.k <= args.n <= 2147483647 or min(args.repeats, args.timeout) < 1:
         parser.error("require 1 <= k <= n and positive repeats/timeout")
 
+    if len(set(args.scopes))!=len(args.scopes):parser.error("duplicate scope")
+    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture)
+    if args.block_execution:
+        if args.scopes != ["topk"] or args.chunking != "off" or args.block_backend != "dcf":
+            parser.error("block execution requires --scopes topk --chunking off --block-backend dcf")
+    elif any(x is not None for x in study_options):
+        parser.error("study options require --block-execution")
+    args.cores_per_party = args.cores_per_party or 1
+    cpu_flags = (args.p0_cpus, args.p1_cpus)
+    if (bool(cpu_flags[0]) != bool(cpu_flags[1]) or
+            (args.cores_per_party > 1 and not all(cpu_flags)) or
+            (args.block_execution != "parallel" and (any(cpu_flags) or args.cores_per_party != 1))):
+        parser.error("parallel multi-core execution requires explicit CPU lists for both parties")
+    args.cpu_groups = [[0], [2]]
+    if all(cpu_flags):
+        for party, value in enumerate(cpu_flags):
+            fields = value.split(",")
+            if (not all(x.isascii() and x.isdecimal() for x in fields) or
+                    len(fields) != args.cores_per_party):
+                parser.error("CPU lists must contain one integer per assigned core")
+            cpus = list(map(int, fields))
+            if cpus[0] != 2 * party or len(cpus) != len(set(cpus)):
+                parser.error("CPU lists must start with 0/2 and contain no duplicates")
+            args.cpu_groups[party] = cpus
+        if set(args.cpu_groups[0]) & set(args.cpu_groups[1]):
+            parser.error("CPU lists must not overlap")
     cases = []
     for flag, values in (("--blocks", args.blocks), ("--block-sizes", args.block_sizes)):
         for value in values:
@@ -120,6 +154,12 @@ def parse(text, expected):
                 row[metric] = float(row[metric])
                 if not math.isfinite(row[metric]) or row[metric] < 0:
                     raise RuntimeError(f"invalid timing in {line}")
+            if "communication_ms" in row:
+                for metric in ("communication_ms", "local_wall_ms"):
+                    row[metric] = float(row[metric])
+                if (any(not math.isfinite(row[k]) or row[k] < -1e-6 for k in ("communication_ms", "local_wall_ms")) or
+                        abs(row["online_ms"] - row["communication_ms"] - row["local_wall_ms"]) > 1e-6):
+                    raise RuntimeError(f"invalid local/communication split in {line}")
             if row["transport_actions"] != 2 * row["exchange_rounds"]:
                 raise RuntimeError(f"transport action mismatch in {line}")
             if kind == "CUT_BATCH":
@@ -151,10 +191,47 @@ def parse(text, expected):
         for row in entries:
             width = int(row["width"])
             backend = ("SCS" if phase == "scs" else
-                       "DCF" if width <= int(meta["threshold"]) else "PCR")
+                       "DCF" if ((phase == "block_compare" and meta.get("block_backend") == "DCF")
+                                 or width <= int(meta["threshold"])) else "PCR")
             if row["backend"] != backend or row["items"] != width:
                 raise RuntimeError(f"unexpected backend or width in {phase}")
     return meta, phases, batches
+
+
+def tagged_rows(text, tag):
+    prefix = tag + " "
+    return [dict(field.split("=", 1) for field in line.split()[1:])
+            for line in text.splitlines() if line.startswith(prefix)]
+
+
+def isolated_estimate(blocks, parties):
+    if len(blocks[0]) != len(blocks[1]):
+        raise RuntimeError("missing isolated blocks")
+    rows = []
+    for index, (p0, p1) in enumerate(zip(*blocks)):
+        for field in ("block", "length", *COUNTERS):
+            if p0[field] != p1[field]:
+                raise RuntimeError("isolated block counter mismatch")
+        if int(p0["block"]) != index:
+            raise RuntimeError("isolated block order mismatch")
+        timings = [float(p["online_ms"]) for p in (p0, p1)]
+        if not all(math.isfinite(ms) and ms >= 0 for ms in timings):
+            raise RuntimeError("invalid isolated block time")
+        rows.append(dict(block=index, length=int(p0["length"]),
+                         P0_online_ms=timings[0], P1_online_ms=timings[1],
+                         block_critical_ms=max(timings), **{k: int(p0[k]) for k in COUNTERS}))
+    for party in range(2):
+        aggregate = parties[party]["block_cong"]
+        if (any(sum(int(x[field]) for x in blocks[party]) != aggregate[field] for field in COUNTERS[:-1]) or
+                sum(int(x["items"]) for x in blocks[party]) != parties[party]["block_compare"]["items"]):
+            raise RuntimeError("isolated block aggregate counter mismatch")
+    values = [r["block_critical_ms"] for r in rows]
+    terminal = max(p["terminal"]["online_ms"] for p in parties)
+    return rows, dict(serial_block_wall_ms=max(p["block_cong"]["online_ms"] for p in parties),
+                      serial_topk_wall_ms=max(p["topk"]["online_ms"] for p in parties),
+                      sum_block_critical_ms=sum(values), max_block_critical_ms=max(values),
+                      terminal_critical_ms=terminal, ideal_parallel_estimate_ms=max(values) + terminal,
+                      estimate_kind="simulated_ideal_parallel")
 
 
 def summarize(out, cases, trials, batches):
@@ -267,6 +344,10 @@ def main():
     manifest = dict(n=args.n, k=args.k, profile=contract, chunking=args.chunking,
                     repeats=args.repeats, cpu=[0, 2], core_exclusivity="NOT_VERIFIED",
                     jobs=[dict(trial=trial, **case) for trial, case in jobs])
+    if args.block_execution:
+        manifest.update(block_execution=args.block_execution, block_backend="DCF",
+                        cores_per_party=args.cores_per_party, cpu_groups=args.cpu_groups,
+                        fixture=args.fixture or "unique", measurement_kind="component_correctness")
     if args.dry_run:
         print(json.dumps(manifest, indent=2))
         return
@@ -278,8 +359,9 @@ def main():
     with open("/tmp/kona-bench-experiment.lock", "a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        out = ROOT / "KNN-experiment-res" / f"cut-v3-{stamp}-{os.getpid()}"
-        (out / "raw").mkdir(parents=True)
+        out = (args.output or ROOT / "KNN-experiment-res" / f"cut-v3-{stamp}-{os.getpid()}").resolve()
+        out.mkdir(parents=True, exist_ok=False)
+        (out / "raw").mkdir()
         print(f"RESULT_DIRECTORY={out}", flush=True)
         hashes = source_hashes()
         revision = output(["git", "rev-parse", "HEAD"]).strip()
@@ -342,6 +424,7 @@ print(runtime)
                 return check_network(state, args.profile, "serialized", shaping.stdout, contract)
 
             trials, batches, order, checks = [], [], [], []
+            study_trials, worker_trials, local_trials, isolated_trials = [], [], [], []
             fixture = None
             for trial, case in jobs:
                 name = f"t{trial:03d}-{case['case']}"
@@ -354,10 +437,17 @@ print(runtime)
                 save_json(out / "network-validation.json", checks)
                 bench = ["--n", str(args.n), "--k", str(args.k), "--profile", args.profile,
                          "--chunking", args.chunking, case["option"], case["value"]]
+                if args.block_execution:
+                    bench += ["--block-execution", args.block_execution, "--block-backend", args.block_backend,
+                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique"]
+                    if args.p0_cpus:
+                        bench += ["--p0-cpus", args.p0_cpus, "--p1-cpus", args.p1_cpus]
                 run_pair(out, name, runtime, bench, args.timeout, revision)
                 checks.append(dict(job=name, boundary="after", **snapshot(f"{name}-after")))
                 save_json(out / "network-validation.json", checks)
                 parties = []
+                study_parties, isolated_parties = [], []
+                trial_key = dict(case=case["case"], layout=case["layout"], trial=trial)
                 for party in (0, 1):
                     log = (out / "raw" / f"{name}-P{party}.log").read_text()
                     cpu = (0, 2)[party]
@@ -366,6 +456,35 @@ print(runtime)
                     meta, phases, layers = parse(log, dict(
                         n=args.n, k=args.k, profile=args.profile, chunking=args.chunking, party=party,
                         layout=case["layout"], correctness="PASS", accounting_check="PASS"))
+                    if args.block_execution:
+                        expected = dict(block_execution=args.block_execution, block_backend="DCF",
+                                        cores_per_party=str(args.cores_per_party),
+                                        fixture=args.fixture or "unique", material_mode="cached-l2",
+                                        layer_correctness="PASS", rank_correctness="PASS")
+                        if any(meta.get(k) != v for k, v in expected.items()):
+                            raise RuntimeError("study mode or layer check mismatch")
+                        if int(meta["checked_block_pairs"]) != phases["block_compare"]["items"]:
+                            raise RuntimeError("comparison verification count mismatch")
+                        study_parties.append({k: meta[k] for k in
+                            ("fixture_checksum", "input_share_checksum", "layer_checksum",
+                             "candidate_checksum", "candidate_share_checksum", "mask_checksum",
+                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness")})
+                        workers = tagged_rows(log, "CUT_WORKER")
+                        local = tagged_rows(log, "CUT_LOCAL")
+                        if args.block_execution == "parallel":
+                            if ([int(r["worker"]) for r in workers] != list(range(args.cores_per_party)) or
+                                    [int(r["cpu"]) for r in workers] != args.cpu_groups[party] or len(local) != 1 or
+                                    sum(int(r["items"]) for r in workers) != 2 * phases["block_compare"]["items"]):
+                                raise RuntimeError("worker assignment or task coverage mismatch")
+                            worker_trials.extend(dict(trial_key, party=party, **r) for r in workers)
+                            local_trials.append(dict(trial_key, party=party, **local[0]))
+                        elif workers or local:
+                            raise RuntimeError("unexpected parallel workers")
+                        blocks = tagged_rows(log, "CUT_ISOLATED_BLOCK")
+                        if len(blocks) != ((case["layout"].count(",") + 1)
+                                           if args.block_execution == "isolated" else 0):
+                            raise RuntimeError("wrong number of isolated blocks")
+                        isolated_parties.append(blocks)
                     if fixture is None:
                         fixture = meta["fixture_checksum"]
                     if meta["fixture_checksum"] != fixture:
@@ -383,6 +502,22 @@ print(runtime)
                     trials.append(dict(case=case["case"], layout=case["layout"], trial=trial,
                                        critical_party=slower, **rows[slower],
                                        P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"]))
+                if args.block_execution:
+                    for field in ("fixture_checksum", "layer_checksum", "candidate_checksum", "mask_checksum", "rank_checksum"):
+                        if study_parties[0][field] != study_parties[1][field]:
+                            raise RuntimeError(f"party study evidence mismatch: {field}")
+                    record = dict(trial_key, mode=args.block_execution, **{
+                        f"P{party}_{field}": value for party, m in enumerate(study_parties)
+                        for field, value in m.items()})
+                    if args.block_execution == "isolated":
+                        per_block, estimate = isolated_estimate(isolated_parties, parties)
+                        record.update(estimate)
+                        isolated_trials.extend(dict(trial_key, **row) for row in per_block)
+                    study_trials.append(record)
+                    write_csv(out / "execution_trials.csv", study_trials)
+                    write_csv(out / "worker_trials.csv", worker_trials)
+                    write_csv(out / "local_trials.csv", local_trials)
+                    write_csv(out / "isolated_block_trials.csv", isolated_trials)
                 summarize(out, cases, trials, batches)
                 completed += 1
         except BaseException as exc:

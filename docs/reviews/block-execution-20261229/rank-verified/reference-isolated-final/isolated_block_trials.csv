@@ -1,0 +1,4 @@
+case,layout,trial,block,length,P0_online_ms,P1_online_ms,block_critical_ms,sent_bytes,theoretical_rounds,exchange_rounds,transport_actions,dcf_evaluate_calls,items
+layout-01-topk,"19,17,12",1,0,19,2.865833,2.86723,2.86723,3096,24,24,48,86,43
+layout-01-topk,"19,17,12",1,1,17,2.365044,2.391048,2.391048,2736,24,24,48,76,38
+layout-01-topk,"19,17,12",1,2,12,1.839287,1.810018,1.839287,1800,18,18,36,50,25

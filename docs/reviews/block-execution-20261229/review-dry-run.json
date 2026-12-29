@@ -1,0 +1,46 @@
+{
+  "n": 48,
+  "k": 3,
+  "profile": {
+    "version": "20261108-serialized-v4",
+    "action": "apply",
+    "profile": "wan",
+    "container": "kona-dev",
+    "dev": "lo",
+    "rate_per_direction": "40mbit",
+    "one_way_delay": "20ms",
+    "parent_rate": "80mbit",
+    "pacing": "serialized"
+  },
+  "chunking": "off",
+  "repeats": 1,
+  "cpu": [
+    0,
+    2
+  ],
+  "core_exclusivity": "NOT_VERIFIED",
+  "jobs": [
+    {
+      "trial": 1,
+      "option": "--block-sizes",
+      "value": "19,17,12",
+      "layout": "19,17,12",
+      "case": "layout-01"
+    }
+  ],
+  "block_execution": "parallel",
+  "block_backend": "DCF",
+  "cores_per_party": 2,
+  "cpu_groups": [
+    [
+      0,
+      4
+    ],
+    [
+      2,
+      6
+    ]
+  ],
+  "fixture": "unique",
+  "measurement_kind": "component_correctness"
+}

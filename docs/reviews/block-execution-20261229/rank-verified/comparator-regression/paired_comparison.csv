@@ -1,0 +1,3 @@
+profile,width,test,calls,samples,dcf_mean_ms,dcf_median_ms,dcf_sd_ms,dcf_cv,dcf_per_call_mean_ms,pcr_mean_ms,pcr_median_ms,pcr_sd_ms,pcr_cv,pcr_per_call_mean_ms,mean_ms_dcf_minus_pcr,mean_ms_faster,median_ms_dcf_minus_pcr,median_ms_faster
+native,8,compare1,1,1,0.450987,0.450987,,,0.450987,0.285104,0.285104,,,0.285104,0.165883,pcr,0.165883,pcr
+native,32,compare1,1,1,0.781882,0.781882,,,0.781882,0.216684,0.216684,,,0.216684,0.565198,pcr,0.565198,pcr

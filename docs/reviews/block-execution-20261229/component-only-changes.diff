@@ -1,0 +1,1194 @@
+--- Machines/kona-cut-v3-bench.cpp (before task)
++++ Machines/kona-cut-v3-bench.cpp (after task)
+@@ -3,6 +3,7 @@
+ #include <fstream>
+ #include <iostream>
+ #include <map>
++#include <memory>
+ #include <numeric>
+ #include <random>
+ #include <set>
+@@ -19,12 +20,13 @@
+ 
+ struct Metric
+ {
+-    double ms = 0;
++    double ms = 0, communication_ms = 0;
+     uint64_t bytes = 0, actions = 0, rounds = 0, evaluations = 0, items = 0;
+ 
+     Metric& operator+=(const Metric& rhs)
+     {
+         ms += rhs.ms;
++        communication_ms += rhs.communication_ms;
+         bytes += rhs.bytes;
+         actions += rhs.actions;
+         rounds += rhs.rounds;
+@@ -41,7 +43,7 @@
+     Metric metric;
+ };
+ 
+-void print_metric(const Metric& metric)
++void print_metric(const Metric& metric, bool detailed = false)
+ {
+     std::cout << " online_ms=" << metric.ms
+               << " sent_bytes=" << metric.bytes
+@@ -51,13 +53,67 @@
+               << " dcf_evaluate_calls=" << metric.evaluations
+               << " items=" << metric.items
+               << " ms_per_item=" << (metric.items ? metric.ms / metric.items : 0);
++    if (detailed)
++        std::cout << " communication_ms=" << metric.communication_ms
++                  << " local_wall_ms=" << metric.ms - metric.communication_ms;
++}
++
++vector<int> parse_cpus(const string& value)
++{
++    vector<int> cpus;
++    std::string_view remaining(value);
++    for (;;)
++    {
++        const auto comma = remaining.find(',');
++        const auto item = remaining.substr(0, comma);
++        int cpu = -1;
++        const auto parsed = std::from_chars(item.data(), item.data() + item.size(), cpu);
++        if (parsed.ec != std::errc() || parsed.ptr != item.data() + item.size() ||
++                cpu < 0 || cpu >= CPU_SETSIZE)
++            throw std::invalid_argument("invalid CPU list");
++        cpus.push_back(cpu);
++        if (comma == remaining.npos)
++            return cpus;
++        remaining.remove_prefix(comma + 1);
++    }
++}
++
++void validate_cpu_groups(const std::array<vector<int>, 2>& groups, int cores)
++{
++    cpu_set_t inherited;
++    if (sched_getaffinity(0, sizeof(inherited), &inherited))
++        throw std::runtime_error("cannot read inherited CPU affinity");
++    std::set<std::pair<string, string>> physical;
++    std::set<string> types;
++    for (int party = 0; party < 2; ++party)
++    {
++        const auto& group = groups[party];
++        if (group.size() != size_t(cores) || group.front() != KonaBenchAffinity::cpu_for_party(party))
++            throw std::invalid_argument("CPU groups must match the core budget and start at CPU 0/2");
++        for (int cpu : group)
++        {
++            if (!CPU_ISSET(cpu, &inherited))
++                throw std::invalid_argument("requested CPU is outside inherited affinity");
++            const auto package = KonaBenchAffinity::topology(cpu, "physical_package_id");
++            const auto core = KonaBenchAffinity::topology(cpu, "core_id");
++            if (package == "UNKNOWN" || core == "UNKNOWN" || !physical.emplace(package, core).second)
++                throw std::invalid_argument("CPU groups require distinct, known visible physical cores");
++            const auto type = KonaBenchAffinity::topology(cpu, "core_type");
++            if (type != "UNKNOWN")
++                types.insert(type);
++        }
++    }
++    if (types.size() > 1)
++        throw std::invalid_argument("mixed CPU core types");
+ }
+ 
+ int run(int argc, char** argv)
+ {
+     const auto setup_start = Clock::now();
+     const std::set<string> keys = {"--n", "--k", "--blocks", "--block-sizes",
+-            "--profile", "--chunking", "--scope", "--candidate-shares", "-p", "-pn", "-h"};
++            "--profile", "--chunking", "--scope", "--candidate-shares", "-p", "-pn", "-h",
++            "--block-execution", "--block-backend", "--cores-per-party", "--p0-cpus",
++            "--p1-cpus", "--fixture"};
+     std::map<string, string> args;
+     bool describe = false;
+     for (int i = 1; i < argc; ++i)
+@@ -92,12 +148,40 @@
+     if (port < 1024 || port > 64000)
+         throw std::invalid_argument("port must be between 1024 and 64000");
+ 
++    const bool study = args.count("--block-execution");
++    const string mode = study ? args.at("--block-execution") : "legacy";
++    const string fixture_kind = args.count("--fixture") ? args.at("--fixture") : "unique";
++    const int cores = args.count("--cores-per-party") ? positive(args.at("--cores-per-party")) : 1;
++    if (study)
++    {
++        if ((mode != "isolated" && mode != "fused" && mode != "parallel") ||
++                !args.count("--block-backend") || args.at("--block-backend") != "dcf" ||
++                scope != "topk" || chunking != "off" || (fixture_kind != "unique" && fixture_kind != "ties"))
++            throw std::invalid_argument("block execution requires topk, chunking off and explicit DCF");
++        if (KonaTable3::active || KonaDealerDcf::active)
++            throw std::invalid_argument("block execution study requires cached L2 material");
++    }
++    else if (args.count("--block-backend") || args.count("--cores-per-party") ||
++            args.count("--p0-cpus") || args.count("--p1-cpus") || args.count("--fixture"))
++        throw std::invalid_argument("study options require --block-execution");
++    if ((cores != 1 && cores != 2 && cores != 4) || (mode != "parallel" && cores != 1) ||
++            args.count("--p0-cpus") != args.count("--p1-cpus") ||
++            (cores > 1 && !args.count("--p0-cpus")) ||
++            (args.count("--p0-cpus") && mode != "parallel"))
++        throw std::invalid_argument("invalid block execution core budget or CPU lists");
++    const std::array<vector<int>, 2> cpu_groups = args.count("--p0-cpus") ?
++            std::array<vector<int>, 2>{parse_cpus(args.at("--p0-cpus")), parse_cpus(args.at("--p1-cpus"))} :
++            std::array<vector<int>, 2>{vector<int>{0}, vector<int>{2}};
++    if (mode == "parallel" && (cores > 1 || args.count("--p0-cpus")))
++        validate_cpu_groups(cpu_groups, cores);
++
+     const Policy policy;
+     const size_t threshold = policy.threshold_for(profile);
+     KonaBenchAffinity::bind_fixed_cpu(describe ? 0 : party);
+     KonaBenchConfig::ScopedChunking chunks(chunking == "on");
+     const auto plan_start = Clock::now();
+     const auto plan = prepare(n, k, layout);
++    const auto isolated = mode == "isolated" ? prepare_isolated_levels(plan) : IsolatedLevels{};
+     const auto plan_ms = std::chrono::duration<double, std::milli>(Clock::now()-plan_start).count();
+     vector<int> keeps;
+     for (const auto& block : plan.blocks.plan.blocks)
+@@ -127,6 +211,10 @@
+                   << plan.blocks.fused_block_levels[depth].size() / 2 << '\n';
+     if (describe)
+         return 0;
++    if (study)
++        std::cout << "block_execution=" << mode << "\nblock_backend=DCF\nfixture=" << fixture_kind
++                  << "\ncores_per_party=" << cores << "\nmaterial_mode=cached-l2"
++                  << "\nparallel_scope=" << (mode == "parallel" ? "DCF-local-parallel" : "none") << '\n';
+ 
+     // Public synthetic fixture with unique distances and row IDs as labels.
+     // The existing DCF material and PCR/SCS benchmark paths are used unchanged.
+@@ -134,6 +222,9 @@
+     std::iota(distances.begin(), distances.end(), 0);
+     std::mt19937_64 fixture_rng(0x6375747633ULL);
+     std::shuffle(distances.begin(), distances.end(), fixture_rng);
++    if (fixture_kind == "ties")
++        for (auto& distance : distances)
++            distance /= 3;
+     vector<Pair> work(n), reference(k);
+     uint64_t fixture_checksum = 1469598103934665603ULL;
+     auto share = [&](uint64_t value) {
+@@ -143,7 +234,7 @@
+     for (int i = 0; i < n; ++i)
+     {
+         work[i] = {share(distances[i]), share(i)};
+-        if (distances[i] < k)
++        if (!study && distances[i] < k)
+             reference[distances[i]] = {Ring(distances[i]), Ring(i)};
+         fixture_checksum = (fixture_checksum ^ uint64_t(distances[i])) * 1099511628211ULL;
+     }
+@@ -151,18 +242,48 @@
+     // Prepare the exact local ordered candidate set from the same fixture.
+     // Retain P0 shares from the original input and derive P1 as value minus P0.
+     vector<Pair> candidates;
++    vector<std::pair<int, int>> clear_candidates;
++    vector<size_t> candidate_mask;
++    vector<int> wires;
++    if (study)
++    {
++        wires.resize(n);
++        std::iota(wires.begin(), wires.end(), 0);
++        for (const auto& layer : plan.blocks.fused_block_levels)
++            for (size_t i = 0; i < layer.size(); i += 2)
++                if (distances[wires[layer[i]]] > distances[wires[layer[i + 1]]])
++                    std::swap(wires[layer[i]], wires[layer[i + 1]]);
++    }
+     uint64_t candidate_checksum=1469598103934665603ULL;
+     for (const auto& source : plan.blocks.plan.blocks)
+     {
+         vector<int> rows(source.real_size);
+         std::iota(rows.begin(), rows.end(), source.real_begin);
+-        std::sort(rows.begin(), rows.end(), [&](int a,int b) { return distances[a]<distances[b]; });
++        if (!study)
++            std::sort(rows.begin(), rows.end(), [&](int a,int b) { return distances[a]<distances[b]; });
+         for(int i=0;i<source.keep;++i)
+         {
+-            const auto row=rows[i];
++            const auto row=study ? wires[source.real_begin + source.network.output_wires[i]] : rows[i];
+             candidates.push_back(work[row]);
++            if (study)
++                clear_candidates.emplace_back(distances[row], row);
+             candidate_checksum=(candidate_checksum^uint64_t(distances[row]))*1099511628211ULL;
+             candidate_checksum=(candidate_checksum^uint64_t(row))*1099511628211ULL;
++        }
++    }
++    if (study)
++    {
++        vector<size_t> order(candidates.size());
++        std::iota(order.begin(), order.end(), 0);
++        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
++            return clear_candidates[a].first < clear_candidates[b].first;
++        });
++        candidate_mask.resize(candidates.size());
++        for (int i = 0; i < k; ++i)
++        {
++            candidate_mask[order[i]] = 1;
++            const auto& [distance, row] = clear_candidates[order[i]];
++            reference[i] = {Ring(distance), Ring(row)};
+         }
+     }
+ 
+@@ -185,6 +306,14 @@
+         if(stored>>extra)throw std::runtime_error("extra candidate share data");
+     }
+ 
++    std::unique_ptr<KonaLocal::Executor> executor;
++    if (mode == "parallel")
++        executor = std::make_unique<KonaLocal::Executor>(cpu_groups[party], [] { bigint::init_thread(); });
++    uint64_t input_share_checksum = 1469598103934665603ULL;
++    if (study)
++        for (const auto& pair : work)
++            for (const auto& share : pair)
++                input_share_checksum = (input_share_checksum ^ share.get_limb(0)) * 1099511628211ULL;
+     Names names;
+     Server::start_networking(names, party, 2, args.count("-h") ? args.at("-h") : "localhost",
+             port, Names::DEFAULT_PORT);
+@@ -199,12 +328,16 @@
+         const auto start = Clock::now();
+         operation();
+         const auto end = Clock::now();
+-        const auto comm = player.total_comm() - before;
++        auto comm = player.total_comm() - before;
+         Metric metric;
+         metric.ms = std::chrono::duration<double, std::milli>(end - start).count();
+         metric.bytes = comm.sent;
+-        for (const auto& entry : comm)
++        for (auto& entry : comm)
++        {
+             metric.actions += entry.second.rounds;
++            if (study)
++                metric.communication_ms += 1000 * entry.second.timer.elapsed();
++        }
+         metric.evaluations = dcf.get_stats().evaluate_calls - evaluations;
+         return metric;
+     };
+@@ -227,6 +360,25 @@
+         totals.at(name)+=measure(operation);
+     };
+     Metric block,terminal;
++    vector<Metric> block_times(isolated.size());
++    auto measure_block = [&](size_t index, auto operation) {
++        block_times[index] = measure(operation);
++    };
++    struct LayerCheck
++    {
++        const vector<int>* indices;
++        vector<Ring> bits;
++        vector<Pair> touched;
++    };
++    vector<LayerCheck> layer_checks;
++    auto check_layer = [&](const auto& shares, const auto& indices, auto&& bits) {
++        if (!study)
++            return;
++        auto& layer = layer_checks.emplace_back(LayerCheck{&indices, std::move(bits), {}});
++        layer.touched.reserve(indices.size());
++        for (int index : indices)
++            layer.touched.push_back(shares[index]);
++    };
+     Clock::time_point terminal_entry;
+ 
+     auto record_parent=[&](const char* name,auto operation) {
+@@ -242,7 +394,8 @@
+     auto online=measure([&] {
+         if (scope=="topk")
+             output=KonaCutV3::execute(work,plan,profile,policy,dcf,&player,
+-                    record_parent,record_batch,record_local);
++                    record_parent,record_batch,record_local,
++                    {study, mode == "isolated" ? &isolated : nullptr, executor.get()}, measure_block, check_layer);
+         else
+             record_parent("terminal", [&] {
+                 output=execute_candidates(std::move(candidates),plan,profile,policy,dcf,
+@@ -270,6 +423,7 @@
+         parent.items=children.items;
+         Metric other;
+         other.ms=parent.ms-children.ms;
++        other.communication_ms=parent.communication_ms-children.communication_ms;
+         return other;
+     };
+     totals["block_cong_other"]=close(block,block_steps);
+@@ -284,6 +438,8 @@
+             totals.at("rank_mask").items==plan.terminal.mask_comparators;
+ 
+     uint64_t observed_candidate_checksum=1469598103934665603ULL;
++    uint64_t mask_checksum=1469598103934665603ULL;
++    uint64_t rank_checksum=1469598103934665603ULL;
+     // Reveal synthetic outputs only after timing. Also check ordered block survivors.
+     octetStream check_out, check_in;
+     for (size_t i = 0; i < output.candidates.size(); ++i)
+@@ -292,6 +448,9 @@
+         output.candidates[i][1].pack(check_out);
+         (output.mask.empty() ? Ring(party) : output.mask[i]).pack(check_out);
+     }
++    if (study)
++        for (const auto& rank : output.rank)
++            rank.pack(check_out);
+     player.exchange_concurrent(check_out, check_in);
+     vector<Pair> selected;
+     bool valid = true;
+@@ -309,7 +468,14 @@
+         observed_candidate_checksum=(observed_candidate_checksum^label.get_limb(0))*1099511628211ULL;
+         bit += output.mask.empty() ? Ring(party) : output.mask[i];
+         valid &= bit.get_limb(0) <= 1;
+-        valid &= !position || previous < distance.get_limb(0);
++        valid &= !position || (study ? previous <= distance.get_limb(0) : previous < distance.get_limb(0));
++        if (study)
++        {
++            valid &= distance.get_limb(0)==uint64_t(clear_candidates[i].first) &&
++                    label.get_limb(0)==uint64_t(clear_candidates[i].second) &&
++                    bit.get_limb(0)==candidate_mask[i];
++            mask_checksum=(mask_checksum^bit.get_limb(0))*1099511628211ULL;
++        }
+         previous = distance.get_limb(0);
+         if (++position == size_t(keeps[block_index]))
+         {
+@@ -319,10 +485,80 @@
+         if (bit.get_limb(0) == 1)
+             selected.push_back({distance, label});
+     }
+-    std::sort(selected.begin(), selected.end(), [](const Pair& a, const Pair& b) {
++    const auto by_distance = [](const Pair& a, const Pair& b) {
+         return a[0].get_limb(0) < b[0].get_limb(0);
+-    });
++    };
++    if (study)
++        std::stable_sort(selected.begin(), selected.end(), by_distance);
++    else
++        std::sort(selected.begin(), selected.end(), by_distance);
+     valid &= selected == reference && observed_candidate_checksum==candidate_checksum;
++    if (study)
++    {
++        auto expected_rank = plan.terminal.initial_rank;
++        const auto& matrix = plan.terminal.matrix_idx;
++        for (size_t i = 0; i < matrix.size(); i += 2)
++        {
++            const int left = matrix[i], right = matrix[i + 1];
++            const bool greater = clear_candidates[left].first > clear_candidates[right].first;
++            ++expected_rank[greater ? left : right];
++        }
++        bool rank_valid = output.rank.size() == expected_rank.size();
++        for (size_t i = 0; i < output.rank.size(); ++i)
++        {
++            const auto rank = output.rank[i] + check_in.get<Ring>();
++            rank_valid &= i < expected_rank.size() && rank == Ring(expected_rank[i]);
++            rank_checksum=(rank_checksum^rank.get_limb(0))*1099511628211ULL;
++        }
++        rank_valid &= check_in.done();
++        valid &= rank_valid;
++        std::iota(wires.begin(), wires.end(), 0);
++        octetStream layer_out, layer_in;
++        for (const auto& layer : layer_checks)
++            for (size_t i = 0; i < layer.touched.size(); ++i)
++            {
++                layer.bits[i].pack(layer_out);
++                layer.touched[i][0].pack(layer_out);
++                layer.touched[i][1].pack(layer_out);
++            }
++        player.exchange_concurrent(layer_out, layer_in);
++        bool layer_valid = true;
++        size_t checked_pairs = 0;
++        uint64_t layer_checksum = 1469598103934665603ULL;
++        for (const auto& layer : layer_checks)
++            for (size_t i = 0; i < layer.touched.size(); i += 2)
++            {
++                const auto& indices = *layer.indices;
++                auto& left = wires[indices[i]];
++                auto& right = wires[indices[i + 1]];
++                const bool swap = distances[left] > distances[right];
++                if (swap)
++                    std::swap(left, right);
++                for (size_t side = 0; side < 2; ++side)
++                {
++                    const auto index = i + side;
++                    const auto bit = layer.bits[index] + layer_in.get<Ring>();
++                    const auto distance = layer.touched[index][0] + layer_in.get<Ring>();
++                    const auto label = layer.touched[index][1] + layer_in.get<Ring>();
++                    const int row = wires[indices[index]];
++                    layer_valid &= bit == Ring(int(swap)) &&
++                            distance == Ring(distances[row]) && label == Ring(row);
++                    for (const auto& value : {Ring(indices[index]), bit, distance, label})
++                        layer_checksum = (layer_checksum ^ value.get_limb(0)) * 1099511628211ULL;
++                }
++                ++checked_pairs;
++            }
++        layer_valid &= layer_in.done() && checked_pairs == plan.blocks.plan.block_comparators;
++        valid &= layer_valid;
++        auto plain_sorted = distances;
++        std::sort(plain_sorted.begin(), plain_sorted.end());
++        for (size_t i = 0; i < selected.size() && i < size_t(k); ++i)
++            valid &= selected[i][0].get_limb(0)==uint64_t(plain_sorted[i]);
++        std::cout << "input_share_checksum=" << input_share_checksum << "\nmask_checksum=" << mask_checksum
++                  << "\nrank_checksum=" << rank_checksum << "\nrank_correctness=" << (rank_valid ? "PASS" : "FAIL")
++                  << "\nlayer_checksum=" << layer_checksum << "\nchecked_block_pairs=" << checked_pairs
++                  << "\nlayer_correctness=" << (layer_valid ? "PASS" : "FAIL") << '\n';
++    }
+ 
+ 
+     uint64_t candidate_share_checksum=1469598103934665603ULL;
+@@ -342,7 +578,7 @@
+     {
+         std::cout << "CUT_BATCH phase=" << batch.phase << " layer=" << batch.layer
+                   << " width=" << batch.width << " backend=" << batch.backend;
+-        print_metric(batch.metric);
++        print_metric(batch.metric, study);
+         std::cout << '\n';
+     }
+     for (const auto& [name,metric]:totals)
+@@ -351,11 +587,11 @@
+                 (name!="block_compare"||metric.items) && (name!="scs"||metric.items) &&
+                 ((name!="rank_local"&&name!="rank_mask"&&name!="rank_mask_prepare")||!plan.terminal.direct);
+         std::cout << "CUT_PHASE phase=" << name << " executed=" << executed;
+-        print_metric(metric);
++        print_metric(metric, study);
+         std::cout << '\n';
+     }
+     std::cout << "CUT_PHASE phase=" << (scope=="topk"?"topk":"terminal_online") << " executed=1";
+-    print_metric(online);
++    print_metric(online, study);
+     std::cout << (scope=="topk"?"\ntopk_online_ms=":"\nterminal_online_ms=") << online.ms
+               << "\ncandidate_share_checksum=" << candidate_share_checksum
+               << "\ncandidate_checksum=" << candidate_checksum
+@@ -363,7 +599,32 @@
+               << std::chrono::duration_cast<std::chrono::nanoseconds>(terminal_entry.time_since_epoch()).count()
+               << "\nterminal_entry_offset_ms="
+               << std::chrono::duration<double,std::milli>(terminal_entry-online_entry).count();
+-    std::cout << "\naccounting_check=" << (accounting ? "PASS" : "FAIL")
++    std::cout << '\n';
++    for (size_t b = 0; b < block_times.size(); ++b)
++    {
++        auto metric = block_times[b];
++        metric.rounds = metric.actions / 2;
++        metric.items = metric.evaluations / 2;
++        std::cout << "CUT_ISOLATED_BLOCK block=" << b << " length=" << layout[b];
++        print_metric(metric, true);
++        std::cout << '\n';
++    }
++    if (executor)
++    {
++        const auto& timing = executor->stage_timing();
++        std::cout << "CUT_LOCAL stages=" << timing.stages << " wall_ms=" << timing.wall_ms
++                  << " dispatch_ms=" << timing.dispatch_ms << " wait_ms=" << timing.wait_ms << '\n';
++        for (size_t i = 0; i < executor->size(); ++i)
++        {
++            const auto& worker = executor->worker_stats()[i];
++            std::cout << "CUT_WORKER worker=" << i << " cpu=" << worker.cpu
++                      << " core=" << KonaBenchAffinity::topology(worker.cpu, "core_id")
++                      << " siblings=" << KonaBenchAffinity::topology(worker.cpu, "thread_siblings_list")
++                      << " core_type=" << KonaBenchAffinity::topology(worker.cpu, "core_type")
++                      << " tasks=" << worker.tasks << " items=" << worker.items << " cpu_ms=" << worker.cpu_ms << '\n';
++        }
++    }
++    std::cout << "accounting_check=" << (accounting ? "PASS" : "FAIL")
+               << "\ncorrectness=" << (valid ? "PASS" : "FAIL") << std::endl;
+     return accounting && valid ? 0 : 1;
+ }
+--- Machines/kona-cut-v3.hpp (before task)
++++ Machines/kona-cut-v3.hpp (after task)
+@@ -128,11 +128,56 @@
+ 
+ // The caller owns outer timers. These hooks wrap the same protocol calls for
+ // either layout, with no logging, synchronization or result opening here.
+-template<class Phase, class Batch, class Local>
++using IsolatedLevels = vector<vector<vector<int>>>;
++
++inline IsolatedLevels prepare_isolated_levels(const Plan& plan)
++{
++    IsolatedLevels result;
++    for (size_t b = 0; b < plan.blocks.plan.blocks.size(); ++b)
++    {
++        auto& levels = result.emplace_back();
++        for (const auto& level : plan.blocks.plan.blocks[b].network.levels)
++        {
++            auto& indices = levels.emplace_back();
++            indices.reserve(2 * level.size());
++            for (const auto& pair : level)
++            {
++                indices.push_back(plan.blocks.block_offsets[b] + pair[0]);
++                indices.push_back(plan.blocks.block_offsets[b] + pair[1]);
++            }
++        }
++    }
++    return result;
++}
++
++struct BlockExecution
++{
++    bool dcf_only = false;
++    const IsolatedLevels* isolated = nullptr;
++    KonaLocal::Executor* executor = nullptr;
++};
++
++struct DirectBlockMeasure
++{
++    template<class Operation>
++    void operator()(size_t, Operation&& operation) const { operation(); }
++};
++
++struct NoBlockLayerCheck
++{
++    template<class Shares, class Indices, class Bits>
++    void operator()(const Shares&, const Indices&, Bits&&) const {}
++};
++
++template<class Phase, class Batch, class Local, class MeasureBlock = DirectBlockMeasure,
++        class CheckLayer = NoBlockLayerCheck>
+ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
+         const string& profile, const Policy& policy, KonaDcfCompare::Compare64<64>& dcf,
+-        RealTwoPartyPlayer* player, Phase phase, Batch batch, Local local)
+-{
++        RealTwoPartyPlayer* player, Phase phase, Batch batch, Local local,
++        BlockExecution execution = {}, MeasureBlock measure_block = {}, CheckLayer check_layer = {})
++{
++    if ((execution.isolated || execution.executor) && !execution.dcf_only)
++        throw std::invalid_argument("isolated and parallel block execution require DCF");
+     size_t depth = 0;
+     auto observe_block = [&](const char*, size_t layer, size_t, auto operation) {
+         depth = layer;
+@@ -142,19 +187,34 @@
+             auto&, auto*) {
+         const size_t width = indices.size() / 2;
+         vector<Z2<64>> bits(indices.size());
+-        const auto backend = policy.choose(width, profile);
++        const auto backend = execution.dcf_only ? Backend::DCF : policy.choose(width, profile);
+         batch("block_compare", depth, width, backend, [&] {
+-            KonaReducedDepthHybrid::compare_pairs<64>(
+-                    shares, indices, bits, true, profile, policy, dcf, player);
++            if (execution.dcf_only)
++                dcf.compare_in_vec(shares, indices, bits, true,
++                        KonaBenchConfig::dcf_chunk(), execution.executor);
++            else
++                KonaReducedDepthHybrid::compare_pairs<64>(
++                        shares, indices, bits, true, profile, policy, dcf, player);
+         });
+         batch("scs", depth, width, Backend::AUTO, [&] {
+             KonaCongKonaAdapter::ss_vec_kona_l2<64>(shares, indices, bits, player);
+         });
++        check_layer(shares, indices, std::move(bits));
+         return backend;
+     };
+     phase("block_cong", [&] {
+-        execute_blocks<64>(work, plan.blocks, profile, policy, dcf, player,
+-                observe_block, split_layer);
++        if (!execution.isolated)
++            execute_blocks<64>(work, plan.blocks, profile, policy, dcf, player,
++                    observe_block, split_layer);
++        else
++            for (size_t b = 0; b < execution.isolated->size(); ++b)
++                measure_block(b, [&] {
++                    for (const auto& indices : execution.isolated->at(b))
++                    {
++                        split_layer(work, indices, profile, policy, dcf, player);
++                        ++depth;
++                    }
++                });
+     });
+ 
+     Output<64> output;
+--- Machines/kona-dcf-compare.hpp (before task)
++++ Machines/kona-dcf-compare.hpp (after task)
+@@ -2,6 +2,7 @@
+ #define MACHINES_KONA_DCF_COMPARE_HPP_
+ 
+ #include "kona-bench-config.hpp"
++#include "kona-local-executor.hpp"
+ #include "offline-online-exp/native-dcf-material.hpp"
+ #include <cassert>
+ #include <array>
+@@ -110,21 +111,14 @@
+         }
+     }
+ 
+-    void evaluate_batch(
+-            const std::vector<SignedZ2<K>>& xs,
+-            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys)
+-    {
+-        auto start = std::chrono::steady_clock::now();
+-        const size_t batch_size = xs.size();
+-        stats.evaluate_calls += batch_size;
+-
+-        outputs.resize(batch_size);
+-        batch_seeds.resize(batch_size);
+-        batch_tmp_t.resize(batch_size);
+-        batch_tmp_v.resize(batch_size);
+-
++    // State arrays are sized by the coordination thread. Each range owns
++    // disjoint indices and uses an evaluator-local PRNG and scratch seed.
++    void evaluate_range(const std::vector<SignedZ2<K>>& xs,
++            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys,
++            size_t begin, size_t end, PRNG& prng, octet* tmp_seed)
++    {
+         int b = playerno;
+-        for (size_t idx = 0; idx < batch_size; idx++)
++        for (size_t idx = begin; idx < end; idx++)
+         {
+             batch_seeds[idx] = fresh_keys ? KonaDealerDcf::encode_seed(fresh_keys[idx / 2].seed) :
+                     cache.initial_seed;
+@@ -135,7 +129,7 @@
+         for (int i = 0; i < (fresh_keys ? K : K - 1); i++)
+         {
+             const Node legacy = fresh_keys ? Node{} : cache.nodes.at(i);
+-            for (size_t idx = 0; idx < batch_size; idx++)
++            for (size_t idx = begin; idx < end; idx++)
+             {
+                 const auto* fresh = fresh_keys ? &fresh_keys[idx / 2].nodes[i] : nullptr;
+                 const Node node = fresh ? Node{fresh->scw, fresh->vcw, fresh->tcw0, fresh->tcw1} : legacy;
+@@ -170,7 +164,7 @@
+             }
+         }
+ 
+-        for (size_t idx = 0; idx < batch_size; idx++)
++        for (size_t idx = begin; idx < end; idx++)
+         {
+             prng.SetSeed(batch_seeds[idx].data());
+             uint64_t convert0 = prng.get_word();
+@@ -180,6 +174,28 @@
+                     (batch_tmp_v[idx] + term);
+             outputs[idx] = Z2<K>(static_cast<mp_limb_t>(out));
+         }
++
++    }
++
++    void evaluate_batch(const std::vector<SignedZ2<K>>& xs,
++            std::vector<Z2<K>>& outputs, const KonaDealerDcf::Key* fresh_keys,
++            KonaLocal::Executor* executor)
++    {
++        const auto start = std::chrono::steady_clock::now();
++        const size_t batch_size = xs.size();
++        stats.evaluate_calls += batch_size;
++        outputs.resize(batch_size);
++        batch_seeds.resize(batch_size);
++        batch_tmp_t.resize(batch_size);
++        batch_tmp_v.resize(batch_size);
++        if (executor)
++            executor->parallel_for(batch_size / 2, [&](size_t, size_t begin, size_t end) {
++                thread_local PRNG worker_prng;
++                octet worker_seed[LAMBDA_BYTES];
++                evaluate_range(xs, outputs, fresh_keys, 2 * begin, 2 * end, worker_prng, worker_seed);
++            });
++        else
++            evaluate_range(xs, outputs, fresh_keys, 0, batch_size, prng, tmp_seed);
+ 
+         auto end = std::chrono::steady_clock::now();
+         stats.evaluate_time += end - start;
+@@ -241,8 +257,11 @@
+             const std::vector<int>& compare_idx_vec,
+             std::vector<Z2<K>>& compare_res,
+             bool greater_than,
+-            size_t chunk_size = KonaBenchConfig::dcf_chunk())
+-    {
++            size_t chunk_size = KonaBenchConfig::dcf_chunk(),
++            KonaLocal::Executor* executor = nullptr)
++    {
++        if (executor && (KonaDealerDcf::active || KonaBenchConfig::chunking_enabled()))
++            throw std::invalid_argument("local parallel DCF requires cached material and chunking off");
+         assert(compare_idx_vec.size() && compare_idx_vec.size() == compare_res.size());
+         const int size_res = int(compare_idx_vec.size() / 2);
+ 
+@@ -284,25 +303,31 @@
+                 compare_eval_inputs[2 * i + 1] += 1LL << (K - 1);
+             }
+ 
+-            evaluate_batch(compare_eval_inputs, compare_eval_outputs, fresh);
+-
+-            bigint r_tmp;
+-            for (int i = 0; i < len; i++)
+-            {
+-                SignedZ2<K> dcf_u = compare_eval_outputs[2 * i];
+-                SignedZ2<K> dcf_v = compare_eval_outputs[2 * i + 1];
+-                SignedZ2<K> revealed_shifted = compare_eval_inputs[2 * i + 1];
+-
+-                if (revealed_shifted.get_bit(K - 1))
+-                    r_tmp = bigint(dcf_v - dcf_u + playerno);
+-                else
+-                    r_tmp = bigint(dcf_v - dcf_u);
+-
+-                compare_res[2 * (offset + i)] =
+-                        Z2<K>(SignedZ2<K>(playerno) - r_tmp);
+-                compare_res[2 * (offset + i) + 1] =
+-                        compare_res[2 * (offset + i)];
+-            }
++            evaluate_batch(compare_eval_inputs, compare_eval_outputs, fresh, executor);
++
++            auto correct_range = [&](size_t, size_t begin, size_t end) {
++                bigint r_tmp;
++                for (size_t i = begin; i < end; i++)
++                {
++                    SignedZ2<K> dcf_u = compare_eval_outputs[2 * i];
++                    SignedZ2<K> dcf_v = compare_eval_outputs[2 * i + 1];
++                    SignedZ2<K> revealed_shifted = compare_eval_inputs[2 * i + 1];
++
++                    if (revealed_shifted.get_bit(K - 1))
++                        r_tmp = bigint(dcf_v - dcf_u + playerno);
++                    else
++                        r_tmp = bigint(dcf_v - dcf_u);
++
++                    compare_res[2 * (offset + i)] =
++                            Z2<K>(SignedZ2<K>(playerno) - r_tmp);
++                    compare_res[2 * (offset + i) + 1] =
++                            compare_res[2 * (offset + i)];
++                }
++            };
++            if (executor)
++                executor->parallel_for(len, correct_range);
++            else
++                correct_range(0, 0, len);
+         }
+     }
+ 
+@@ -311,7 +336,8 @@
+             const std::vector<int>& compare_idx_vec,
+             std::vector<Z2<K>>& compare_res,
+             bool greater_than,
+-            size_t chunk_size = KonaBenchConfig::dcf_chunk())
++            size_t chunk_size = KonaBenchConfig::dcf_chunk(),
++            KonaLocal::Executor* executor = nullptr)
+     {
+         assert(compare_idx_vec.size() && compare_idx_vec.size() == compare_res.size());
+         const int size_res = int(compare_idx_vec.size() / 2);
+@@ -324,7 +350,7 @@
+             identity_idx[i] = i;
+         compare_in_vec(
+                 first_component, identity_idx, compare_res,
+-                greater_than, chunk_size);
++                greater_than, chunk_size, executor);
+     }
+ };
+ 
+--- Machines/kona-local-executor.hpp (before task)
++++ Machines/kona-local-executor.hpp (after task)
+@@ -0,0 +1,216 @@
++#ifndef KONA_LOCAL_EXECUTOR_HPP
++#define KONA_LOCAL_EXECUTOR_HPP
++
++#include <algorithm>
++#include <chrono>
++#include <condition_variable>
++#include <exception>
++#include <functional>
++#include <mutex>
++#include <sched.h>
++#include <stdexcept>
++#include <thread>
++#include <time.h>
++#include <vector>
++
++namespace KonaLocal
++{
++// The caller owns worker 0 and invokes each stage synchronously. Workers may
++// write disjoint ranges and must leave networking and material cursors to it.
++class Executor
++{
++public:
++    struct WorkerStats
++    {
++        int cpu = -1;
++        size_t tasks = 0, items = 0;
++        double cpu_ms = 0;
++    };
++
++    struct Timing
++    {
++        size_t stages = 0;
++        double wall_ms = 0, dispatch_ms = 0, wait_ms = 0;
++    };
++
++    using Task = std::function<void(size_t, size_t, size_t)>;
++    using Initialize = std::function<void()>;
++
++private:
++    using Clock = std::chrono::steady_clock;
++    std::vector<WorkerStats> workers;
++    std::vector<std::thread> threads;
++    std::vector<std::exception_ptr> errors;
++    std::mutex mutex;
++    std::condition_variable changed, finished;
++    Task task;
++    Timing timing;
++    size_t generation = 0, ready = 0, pending = 0, count = 0;
++    bool stopping = false;
++
++    static long long cpu_ns()
++    {
++        timespec ts{};
++        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts))
++            throw std::runtime_error("cannot read worker CPU time");
++        return ts.tv_sec * 1000000000LL + ts.tv_nsec;
++    }
++
++    static double ms(Clock::duration interval)
++    {
++        return std::chrono::duration<double, std::milli>(interval).count();
++    }
++
++    static void check_affinity(int cpu)
++    {
++        cpu_set_t current;
++        if (sched_getaffinity(0, sizeof(current), &current) || CPU_COUNT(&current) != 1 ||
++                !CPU_ISSET(cpu, &current) || sched_getcpu() != cpu)
++            throw std::runtime_error("local executor worker affinity mismatch");
++    }
++
++    void run_range(size_t worker)
++    {
++        const size_t parts = workers.size();
++        const size_t begin = (count / parts) * worker + std::min(worker, count % parts);
++        const size_t end = (count / parts) * (worker + 1) + std::min(worker + 1, count % parts);
++        if (begin == end)
++            return;
++        try
++        {
++            const auto start = cpu_ns();
++            task(worker, begin, end);
++            auto& stats = workers[worker];
++            stats.cpu_ms += (cpu_ns() - start) / 1e6;
++            ++stats.tasks;
++            stats.items += end - begin;
++        }
++        catch (...)
++        {
++            errors[worker] = std::current_exception();
++        }
++    }
++
++    void worker_loop(size_t worker, int cpu, const Initialize& initialize)
++    {
++        try
++        {
++            cpu_set_t target;
++            CPU_ZERO(&target);
++            CPU_SET(cpu, &target);
++            if (sched_setaffinity(0, sizeof(target), &target))
++                throw std::runtime_error("cannot bind local executor worker");
++            check_affinity(cpu);
++            workers[worker].cpu = sched_getcpu();
++            initialize();
++        }
++        catch (...)
++        {
++            errors[worker] = std::current_exception();
++        }
++
++        std::unique_lock<std::mutex> lock(mutex);
++        ++ready;
++        finished.notify_one();
++        size_t observed = 0;
++        while (true)
++        {
++            changed.wait(lock, [&] { return stopping || observed != generation; });
++            if (stopping)
++                return;
++            observed = generation;
++            lock.unlock();
++            run_range(worker);
++            lock.lock();
++            if (--pending == 0)
++                finished.notify_one();
++        }
++    }
++
++    void stop()
++    {
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            stopping = true;
++        }
++        changed.notify_all();
++        for (auto& thread : threads)
++            thread.join();
++    }
++
++    void rethrow_errors() const
++    {
++        for (const auto& error : errors)
++            if (error)
++                std::rethrow_exception(error);
++    }
++
++public:
++    explicit Executor(const std::vector<int>& cpus, Initialize initialize = [] {})
++        : workers(cpus.size()), errors(cpus.size())
++    {
++        if (cpus.empty() || std::any_of(cpus.begin(), cpus.end(),
++                    [](int cpu) { return cpu < 0 || cpu >= CPU_SETSIZE; }))
++            throw std::invalid_argument("invalid local executor CPU set");
++        check_affinity(cpus[0]);
++        workers[0].cpu = sched_getcpu();
++        initialize();
++        try
++        {
++            for (size_t i = 1; i < cpus.size(); ++i)
++                threads.emplace_back([this, i, cpu = cpus[i], initialize] {
++                    worker_loop(i, cpu, initialize);
++                });
++            std::unique_lock<std::mutex> lock(mutex);
++            finished.wait(lock, [&] { return ready == threads.size(); });
++            rethrow_errors();
++        }
++        catch (...)
++        {
++            stop();
++            throw;
++        }
++    }
++
++    Executor(const Executor&) = delete;
++    Executor& operator=(const Executor&) = delete;
++    ~Executor() { stop(); }
++
++    void parallel_for(size_t items, Task operation)
++    {
++        if (!items)
++            return;
++        const auto start = Clock::now();
++        {
++            std::lock_guard<std::mutex> lock(mutex);
++            std::fill(errors.begin(), errors.end(), nullptr);
++            task = std::move(operation);
++            count = items;
++            pending = threads.size();
++            ++generation;
++        }
++        if (!threads.empty())
++            changed.notify_all();
++        const auto dispatched = Clock::now();
++        run_range(0);
++        const auto wait = Clock::now();
++        if (!threads.empty())
++        {
++            std::unique_lock<std::mutex> lock(mutex);
++            finished.wait(lock, [&] { return pending == 0; });
++        }
++        const auto end = Clock::now();
++        ++timing.stages;
++        timing.wall_ms += ms(end - start);
++        timing.dispatch_ms += ms(dispatched - start);
++        timing.wait_ms += ms(end - wait);
++        task = {};
++        rethrow_errors();
++    }
++
++    size_t size() const { return workers.size(); }
++    const std::vector<WorkerStats>& worker_stats() const { return workers; }
++    const Timing& stage_timing() const { return timing; }
++};
++}
++#endif
+--- Scripts/run-cut-v3-bench.py (before task)
++++ Scripts/run-cut-v3-bench.py (after task)
+@@ -44,6 +44,13 @@
+     parser.add_argument("--blocks", action="append", default=[])
+     parser.add_argument("--block-sizes", action="append", default=[])
+     parser.add_argument("--scopes", nargs="+", choices=("topk","terminal"), default=["topk"])
++    parser.add_argument("--block-execution", choices=("isolated", "fused", "parallel"))
++    parser.add_argument("--block-backend", choices=("dcf",))
++    parser.add_argument("--cores-per-party", type=int, choices=(1, 2, 4))
++    parser.add_argument("--p0-cpus", help="Comma-separated CPU list starting with 0")
++    parser.add_argument("--p1-cpus", help="Comma-separated CPU list starting with 2")
++    parser.add_argument("--fixture", choices=("unique", "ties"))
++    parser.add_argument("--output", type=Path)
+     parser.add_argument("--dry-run", action="store_true")
+     args = parser.parse_args()
+     if not 1 <= args.k <= args.n <= 2147483647 or min(args.repeats, args.timeout) < 1:
+@@ -51,6 +58,31 @@
+ 
+     if len(set(args.scopes))!=len(args.scopes):parser.error("duplicate scope")
+     if args.scopes==["terminal","topk"]:parser.error("put topk before terminal to reuse its exact shares")
++    study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture)
++    if args.block_execution:
++        if args.scopes != ["topk"] or args.chunking != "off" or args.block_backend != "dcf":
++            parser.error("block execution requires --scopes topk --chunking off --block-backend dcf")
++    elif any(x is not None for x in study_options):
++        parser.error("study options require --block-execution")
++    args.cores_per_party = args.cores_per_party or 1
++    cpu_flags = (args.p0_cpus, args.p1_cpus)
++    if (bool(cpu_flags[0]) != bool(cpu_flags[1]) or
++            (args.cores_per_party > 1 and not all(cpu_flags)) or
++            (args.block_execution != "parallel" and (any(cpu_flags) or args.cores_per_party != 1))):
++        parser.error("parallel multi-core execution requires explicit CPU lists for both parties")
++    args.cpu_groups = [[0], [2]]
++    if all(cpu_flags):
++        for party, value in enumerate(cpu_flags):
++            fields = value.split(",")
++            if (not all(x.isascii() and x.isdecimal() for x in fields) or
++                    len(fields) != args.cores_per_party):
++                parser.error("CPU lists must contain one integer per assigned core")
++            cpus = list(map(int, fields))
++            if cpus[0] != 2 * party or len(cpus) != len(set(cpus)):
++                parser.error("CPU lists must start with 0/2 and contain no duplicates")
++            args.cpu_groups[party] = cpus
++        if set(args.cpu_groups[0]) & set(args.cpu_groups[1]):
++            parser.error("CPU lists must not overlap")
+     cases = []
+     for flag, values in (("--blocks", args.blocks), ("--block-sizes", args.block_sizes)):
+         for value in values:
+@@ -123,6 +155,12 @@
+                 row[metric] = float(row[metric])
+                 if not math.isfinite(row[metric]) or row[metric] < 0:
+                     raise RuntimeError(f"invalid timing in {line}")
++            if "communication_ms" in row:
++                for metric in ("communication_ms", "local_wall_ms"):
++                    row[metric] = float(row[metric])
++                if (any(not math.isfinite(row[k]) or row[k] < -1e-6 for k in ("communication_ms", "local_wall_ms")) or
++                        abs(row["online_ms"] - row["communication_ms"] - row["local_wall_ms"]) > 1e-6):
++                    raise RuntimeError(f"invalid local/communication split in {line}")
+             if row["transport_actions"] != 2 * row["exchange_rounds"]:
+                 raise RuntimeError(f"transport action mismatch in {line}")
+             if kind == "CUT_BATCH":
+@@ -157,7 +195,8 @@
+         for row in entries:
+             width = int(row["width"])
+             backend = ("SCS" if phase == "scs" else
+-                       "DCF" if width <= int(meta["threshold"]) else "PCR")
++                       "DCF" if ((phase == "block_compare" and meta.get("block_backend") == "DCF")
++                                 or width <= int(meta["threshold"])) else "PCR")
+             if row["backend"] != backend or row["items"] != width:
+                 raise RuntimeError(f"unexpected backend or width in {phase}")
+     return meta, phases, batches
+@@ -167,6 +206,43 @@
+     for scope in dict.fromkeys(case["scope"] for case in cases):
+         ordered=[case for case in cases if case["scope"]==scope]
+         yield from zip(ordered,ordered[1:])
++
++
++def tagged_rows(text, tag):
++    prefix = tag + " "
++    return [dict(field.split("=", 1) for field in line.split()[1:])
++            for line in text.splitlines() if line.startswith(prefix)]
++
++
++def isolated_estimate(blocks, parties):
++    if len(blocks[0]) != len(blocks[1]):
++        raise RuntimeError("missing isolated blocks")
++    rows = []
++    for index, (p0, p1) in enumerate(zip(*blocks)):
++        for field in ("block", "length", *COUNTERS):
++            if p0[field] != p1[field]:
++                raise RuntimeError("isolated block counter mismatch")
++        if int(p0["block"]) != index:
++            raise RuntimeError("isolated block order mismatch")
++        timings = [float(p["online_ms"]) for p in (p0, p1)]
++        if not all(math.isfinite(ms) and ms >= 0 for ms in timings):
++            raise RuntimeError("invalid isolated block time")
++        rows.append(dict(block=index, length=int(p0["length"]),
++                         P0_online_ms=timings[0], P1_online_ms=timings[1],
++                         block_critical_ms=max(timings), **{k: int(p0[k]) for k in COUNTERS}))
++    for party in range(2):
++        aggregate = parties[party]["block_cong"]
++        if (any(sum(int(x[field]) for x in blocks[party]) != aggregate[field] for field in COUNTERS[:-1]) or
++                sum(int(x["items"]) for x in blocks[party]) != parties[party]["block_compare"]["items"]):
++            raise RuntimeError("isolated block aggregate counter mismatch")
++    values = [r["block_critical_ms"] for r in rows]
++    terminal = max(p["terminal"]["online_ms"] for p in parties)
++    return rows, dict(serial_block_wall_ms=max(p["block_cong"]["online_ms"] for p in parties),
++                      serial_topk_wall_ms=max(p["topk"]["online_ms"] for p in parties),
++                      sum_block_critical_ms=sum(values), max_block_critical_ms=max(values),
++                      terminal_critical_ms=terminal, ideal_parallel_estimate_ms=max(values) + terminal,
++                      estimate_kind="simulated_ideal_parallel")
++
+ 
+ def summarize(out, cases, trials, batches):
+     write_csv(out / "phase_trials.csv", trials)
+@@ -282,6 +358,10 @@
+     manifest = dict(n=args.n, k=args.k, profile=contract, chunking=args.chunking,
+                     repeats=args.repeats, cpu=[0, 2], core_exclusivity="NOT_VERIFIED",
+                     jobs=[dict(trial=trial, **case) for trial, case in jobs])
++    if args.block_execution:
++        manifest.update(block_execution=args.block_execution, block_backend="DCF",
++                        cores_per_party=args.cores_per_party, cpu_groups=args.cpu_groups,
++                        fixture=args.fixture or "unique", measurement_kind="component_correctness")
+     if args.dry_run:
+         print(json.dumps(manifest, indent=2))
+         return
+@@ -293,8 +373,9 @@
+     with open("/tmp/kona-bench-experiment.lock", "a+") as lock:
+         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+-        out = ROOT / "KNN-experiment-res" / f"cut-v3-{stamp}-{os.getpid()}"
+-        (out / "raw").mkdir(parents=True)
++        out = (args.output or ROOT / "KNN-experiment-res" / f"cut-v3-{stamp}-{os.getpid()}").resolve()
++        out.mkdir(parents=True, exist_ok=False)
++        (out / "raw").mkdir()
+         print(f"RESULT_DIRECTORY={out}", flush=True)
+         hashes = source_hashes()
+         revision = output(["git", "rev-parse", "HEAD"]).strip()
+@@ -357,6 +438,7 @@
+                 return check_network(state, args.profile, "serialized", shaping.stdout, contract)
+ 
+             trials, batches, order, checks = [], [], [], []
++            study_trials, worker_trials, local_trials, isolated_trials = [], [], [], []
+             fixture = None
+             candidate_checks = {}
+             for trial, case in jobs:
+@@ -370,12 +452,19 @@
+                 save_json(out / "network-validation.json", checks)
+                 bench = ["--n", str(args.n), "--k", str(args.k), "--profile", args.profile,
+                          "--chunking", args.chunking, "--scope",case["scope"],case["option"], case["value"]]
++                if args.block_execution:
++                    bench += ["--block-execution", args.block_execution, "--block-backend", args.block_backend,
++                              "--cores-per-party", str(args.cores_per_party), "--fixture", args.fixture or "unique"]
++                    if args.p0_cpus:
++                        bench += ["--p0-cpus", args.p0_cpus, "--p1-cpus", args.p1_cpus]
+                 if args.scopes==["topk","terminal"]:
+                     bench += ["--candidate-shares",runtime+"/candidates-t"+str(trial)+"-"+case["case"].rsplit("-",1)[0]]
+                 run_pair(out, name, runtime, bench, args.timeout, revision)
+                 checks.append(dict(job=name, boundary="after", **snapshot(f"{name}-after")))
+                 save_json(out / "network-validation.json", checks)
+                 parties = []
++                study_parties, isolated_parties = [], []
++                trial_key = dict(case=case["case"], layout=case["layout"], trial=trial)
+                 for party in (0, 1):
+                     log = (out / "raw" / f"{name}-P{party}.log").read_text()
+                     cpu = (0, 2)[party]
+@@ -384,6 +473,35 @@
+                     meta, phases, layers = parse(log, dict(
+                         n=args.n, k=args.k, profile=args.profile, chunking=args.chunking, party=party,scope=case["scope"],
+                         layout=case["layout"], correctness="PASS", accounting_check="PASS"))
++                    if args.block_execution:
++                        expected = dict(block_execution=args.block_execution, block_backend="DCF",
++                                        cores_per_party=str(args.cores_per_party),
++                                        fixture=args.fixture or "unique", material_mode="cached-l2",
++                                        layer_correctness="PASS", rank_correctness="PASS")
++                        if any(meta.get(k) != v for k, v in expected.items()):
++                            raise RuntimeError("study mode or layer check mismatch")
++                        if int(meta["checked_block_pairs"]) != phases["block_compare"]["items"]:
++                            raise RuntimeError("comparison verification count mismatch")
++                        study_parties.append({k: meta[k] for k in
++                            ("fixture_checksum", "input_share_checksum", "layer_checksum",
++                             "candidate_checksum", "candidate_share_checksum", "mask_checksum",
++                             "rank_checksum", "checked_block_pairs", "layer_correctness", "rank_correctness")})
++                        workers = tagged_rows(log, "CUT_WORKER")
++                        local = tagged_rows(log, "CUT_LOCAL")
++                        if args.block_execution == "parallel":
++                            if ([int(r["worker"]) for r in workers] != list(range(args.cores_per_party)) or
++                                    [int(r["cpu"]) for r in workers] != args.cpu_groups[party] or len(local) != 1 or
++                                    sum(int(r["items"]) for r in workers) != 2 * phases["block_compare"]["items"]):
++                                raise RuntimeError("worker assignment or task coverage mismatch")
++                            worker_trials.extend(dict(trial_key, party=party, **r) for r in workers)
++                            local_trials.append(dict(trial_key, party=party, **local[0]))
++                        elif workers or local:
++                            raise RuntimeError("unexpected parallel workers")
++                        blocks = tagged_rows(log, "CUT_ISOLATED_BLOCK")
++                        if len(blocks) != ((case["layout"].count(",") + 1)
++                                           if args.block_execution == "isolated" else 0):
++                            raise RuntimeError("wrong number of isolated blocks")
++                        isolated_parties.append(blocks)
+                     if fixture is None:
+                         fixture = meta["fixture_checksum"]
+                     if meta["fixture_checksum"] != fixture:
+@@ -409,6 +527,22 @@
+                                        terminal_critical_party=terminal_party,
+                                        terminal_critical_ms=rows[terminal_party]["online_ms"],
+                                        P0_online_ms=rows[0]["online_ms"], P1_online_ms=rows[1]["online_ms"]))
++                if args.block_execution:
++                    for field in ("fixture_checksum", "layer_checksum", "candidate_checksum", "mask_checksum", "rank_checksum"):
++                        if study_parties[0][field] != study_parties[1][field]:
++                            raise RuntimeError(f"party study evidence mismatch: {field}")
++                    record = dict(trial_key, mode=args.block_execution, **{
++                        f"P{party}_{field}": value for party, m in enumerate(study_parties)
++                        for field, value in m.items()})
++                    if args.block_execution == "isolated":
++                        per_block, estimate = isolated_estimate(isolated_parties, parties)
++                        record.update(estimate)
++                        isolated_trials.extend(dict(trial_key, **row) for row in per_block)
++                    study_trials.append(record)
++                    write_csv(out / "execution_trials.csv", study_trials)
++                    write_csv(out / "worker_trials.csv", worker_trials)
++                    write_csv(out / "local_trials.csv", local_trials)
++                    write_csv(out / "isolated_block_trials.csv", isolated_trials)
+                 summarize(out, cases, trials, batches)
+                 completed += 1
+         except BaseException as exc:

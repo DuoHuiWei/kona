@@ -1,0 +1,27 @@
+BENCH_AFFINITY party=0 cpu=0 source=cpp_bench affinity_check=PASS package=0 core=0 thread_siblings=0-1 physical_core_separation=VISIBLE_TOPOLOGY_PASS core_exclusivity=NOT_VERIFIED
+global_dcf_chunk=16384
+global_mul_chunk=16384
+chunking=disabled_for_this_benchmark
+dcf_batch_items=8
+ppc_b2a_batch_items=8
+swap_selector_batch_items=16
+material_mode=existing-L2
+three_layer_pairing=fixed_disjoint_permutations
+selected_tests=compare1
+swap_enabled=0
+connection_repeats=1
+discard_first=0
+verification_timing=after_all_connection_samples
+start_mode=common-clock-same-kernel
+clock_domain=7ee23791-cb87-47a0-a075-dd61452d3abd/time:[4026532629]
+common_start_lead_ms=200
+start_tolerance_us=1000
+common_start_spin_us=10000
+ITERATION_BEGIN trial=1 discarded=0 order=dcf,pcr
+CROSSOVER phase=compare layer=0 test=compare1 backend=dcf profile=native width=8 trial=1 party=0 online_ms=0.450987000 communication_ms=0.017085000 compute_ms=0.433902000 sent_bytes=64 online_start_steady_ns=184751231527917 online_end_steady_ns=184751231978904 scheduled_start_ns=184751231526686 ready_ns=184751031561663 start_lateness_ns=1231 start_timing=PASS theoretical_rounds=1 exchange_rounds=1 transport_actions=2
+CROSSOVER phase=total layer=-1 test=compare1 backend=dcf profile=native width=8 trial=1 party=0 online_ms=0.450987000 communication_ms=0.017085000 compute_ms=0.433902000 sent_bytes=64 online_start_steady_ns=184751231527917 online_end_steady_ns=184751231978904 scheduled_start_ns=184751231526686 ready_ns=184751031561663 start_lateness_ns=1231 start_timing=PASS theoretical_rounds=1 exchange_rounds=1 transport_actions=2
+CHECK test=compare1 backend=dcf correctness=PASS accounting=PASS dcf_evaluate_calls=16
+CROSSOVER phase=compare layer=0 test=compare1 backend=pcr profile=native width=8 trial=1 party=0 online_ms=0.272320000 communication_ms=0.250953000 compute_ms=0.021367000 sent_bytes=560 online_start_steady_ns=184751432059758 online_end_steady_ns=184751432332078 scheduled_start_ns=184751432058792 ready_ns=184751232127739 start_lateness_ns=966 start_timing=PASS theoretical_rounds=8 exchange_rounds=8 transport_actions=16
+CROSSOVER phase=total layer=-1 test=compare1 backend=pcr profile=native width=8 trial=1 party=0 online_ms=0.272320000 communication_ms=0.250953000 compute_ms=0.021367000 sent_bytes=560 online_start_steady_ns=184751432059758 online_end_steady_ns=184751432332078 scheduled_start_ns=184751432058792 ready_ns=184751232127739 start_lateness_ns=966 start_timing=PASS theoretical_rounds=8 exchange_rounds=8 transport_actions=16
+CHECK test=compare1 backend=pcr correctness=PASS accounting=PASS dcf_evaluate_calls=0
+ITERATION_END trial=1

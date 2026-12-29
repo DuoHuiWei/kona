@@ -2,6 +2,7 @@
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <set>
@@ -18,12 +19,13 @@ using Pair = SharePair<64>;
 
 struct Metric
 {
-    double ms = 0;
+    double ms = 0, communication_ms = 0;
     uint64_t bytes = 0, actions = 0, rounds = 0, evaluations = 0, items = 0;
 
     Metric& operator+=(const Metric& rhs)
     {
         ms += rhs.ms;
+        communication_ms += rhs.communication_ms;
         bytes += rhs.bytes;
         actions += rhs.actions;
         rounds += rhs.rounds;
@@ -40,7 +42,7 @@ struct Batch
     Metric metric;
 };
 
-void print_metric(const Metric& metric)
+void print_metric(const Metric& metric, bool detailed = false)
 {
     std::cout << " online_ms=" << metric.ms
               << " sent_bytes=" << metric.bytes
@@ -50,13 +52,67 @@ void print_metric(const Metric& metric)
               << " dcf_evaluate_calls=" << metric.evaluations
               << " items=" << metric.items
               << " ms_per_item=" << (metric.items ? metric.ms / metric.items : 0);
+    if (detailed)
+        std::cout << " communication_ms=" << metric.communication_ms
+                  << " local_wall_ms=" << metric.ms - metric.communication_ms;
+}
+
+vector<int> parse_cpus(const string& value)
+{
+    vector<int> cpus;
+    std::string_view remaining(value);
+    for (;;)
+    {
+        const auto comma = remaining.find(',');
+        const auto item = remaining.substr(0, comma);
+        int cpu = -1;
+        const auto parsed = std::from_chars(item.data(), item.data() + item.size(), cpu);
+        if (parsed.ec != std::errc() || parsed.ptr != item.data() + item.size() ||
+                cpu < 0 || cpu >= CPU_SETSIZE)
+            throw std::invalid_argument("invalid CPU list");
+        cpus.push_back(cpu);
+        if (comma == remaining.npos)
+            return cpus;
+        remaining.remove_prefix(comma + 1);
+    }
+}
+
+void validate_cpu_groups(const std::array<vector<int>, 2>& groups, int cores)
+{
+    cpu_set_t inherited;
+    if (sched_getaffinity(0, sizeof(inherited), &inherited))
+        throw std::runtime_error("cannot read inherited CPU affinity");
+    std::set<std::pair<string, string>> physical;
+    std::set<string> types;
+    for (int party = 0; party < 2; ++party)
+    {
+        const auto& group = groups[party];
+        if (group.size() != size_t(cores) || group.front() != KonaBenchAffinity::cpu_for_party(party))
+            throw std::invalid_argument("CPU groups must match the core budget and start at CPU 0/2");
+        for (int cpu : group)
+        {
+            if (!CPU_ISSET(cpu, &inherited))
+                throw std::invalid_argument("requested CPU is outside inherited affinity");
+            const auto package = KonaBenchAffinity::topology(cpu, "physical_package_id");
+            const auto core = KonaBenchAffinity::topology(cpu, "core_id");
+            if (package == "UNKNOWN" || core == "UNKNOWN" || !physical.emplace(package, core).second)
+                throw std::invalid_argument("CPU groups require distinct, known visible physical cores");
+            const auto type = KonaBenchAffinity::topology(cpu, "core_type");
+            if (type != "UNKNOWN")
+                types.insert(type);
+        }
+    }
+    if (types.size() > 1)
+        throw std::invalid_argument("mixed CPU core types");
 }
 
 int run(int argc, char** argv)
 {
     const auto setup_start = Clock::now();
     const std::set<string> keys = {"--n", "--k", "--blocks", "--block-sizes",
-            "--profile", "--chunking", "-p", "-pn", "-h"};
+            "--profile", "--chunking", "-p", "-pn", "-h",
+            "--block-execution", "--block-backend", "--cores-per-party", "--p0-cpus",
+            "--p1-cpus", "--fixture"};
     std::map<string, string> args;
     bool describe = false;
     for (int i = 1; i < argc; ++i)
@@ -88,12 +144,40 @@ int run(int argc, char** argv)
     if (port < 1024 || port > 64000)
         throw std::invalid_argument("port must be between 1024 and 64000");
 
+    const bool study = args.count("--block-execution");
+    const string mode = study ? args.at("--block-execution") : "legacy";
+    const string fixture_kind = args.count("--fixture") ? args.at("--fixture") : "unique";
+    const int cores = args.count("--cores-per-party") ? positive(args.at("--cores-per-party")) : 1;
+    if (study)
+    {
+        if ((mode != "isolated" && mode != "fused" && mode != "parallel") ||
+                !args.count("--block-backend") || args.at("--block-backend") != "dcf" ||
+                chunking != "off" || (fixture_kind != "unique" && fixture_kind != "ties"))
+            throw std::invalid_argument("block execution requires topk, chunking off and explicit DCF");
+        if (KonaTable3::active || KonaDealerDcf::active)
+            throw std::invalid_argument("block execution study requires cached L2 material");
+    }
+    else if (args.count("--block-backend") || args.count("--cores-per-party") ||
+            args.count("--p0-cpus") || args.count("--p1-cpus") || args.count("--fixture"))
+        throw std::invalid_argument("study options require --block-execution");
+    if ((cores != 1 && cores != 2 && cores != 4) || (mode != "parallel" && cores != 1) ||
+            args.count("--p0-cpus") != args.count("--p1-cpus") ||
+            (cores > 1 && !args.count("--p0-cpus")) ||
+            (args.count("--p0-cpus") && mode != "parallel"))
+        throw std::invalid_argument("invalid block execution core budget or CPU lists");
+    const std::array<vector<int>, 2> cpu_groups = args.count("--p0-cpus") ?
+            std::array<vector<int>, 2>{parse_cpus(args.at("--p0-cpus")), parse_cpus(args.at("--p1-cpus"))} :
+            std::array<vector<int>, 2>{vector<int>{0}, vector<int>{2}};
+    if (mode == "parallel" && (cores > 1 || args.count("--p0-cpus")))
+        validate_cpu_groups(cpu_groups, cores);
+
     const Policy policy;
     const size_t threshold = policy.threshold_for(profile);
     KonaBenchAffinity::bind_fixed_cpu(describe ? 0 : party);
     KonaBenchConfig::ScopedChunking chunks(chunking == "on");
     const auto plan_start = Clock::now();
     const auto plan = prepare(n, k, layout);
+    const auto isolated = mode == "isolated" ? prepare_isolated_levels(plan) : IsolatedLevels{};
     const auto plan_ms = std::chrono::duration<double, std::milli>(Clock::now()-plan_start).count();
     vector<int> keeps;
     for (const auto& block : plan.blocks.plan.blocks)
@@ -123,6 +207,10 @@ int run(int argc, char** argv)
                   << plan.blocks.fused_block_levels[depth].size() / 2 << '\n';
     if (describe)
         return 0;
+    if (study)
+        std::cout << "block_execution=" << mode << "\nblock_backend=DCF\nfixture=" << fixture_kind
+                  << "\ncores_per_party=" << cores << "\nmaterial_mode=cached-l2"
+                  << "\nparallel_scope=" << (mode == "parallel" ? "DCF-local-parallel" : "none") << '\n';
 
     // Public synthetic fixture with unique distances and row IDs as labels.
     // The existing DCF material and PCR/SCS benchmark paths are used unchanged.
@@ -130,6 +218,9 @@ int run(int argc, char** argv)
     std::iota(distances.begin(), distances.end(), 0);
     std::mt19937_64 fixture_rng(0x6375747633ULL);
     std::shuffle(distances.begin(), distances.end(), fixture_rng);
+    if (fixture_kind == "ties")
+        for (auto& distance : distances)
+            distance /= 3;
     vector<Pair> work(n), reference(k);
     uint64_t fixture_checksum = 1469598103934665603ULL;
     auto share = [&](uint64_t value) {
@@ -139,11 +230,53 @@ int run(int argc, char** argv)
     for (int i = 0; i < n; ++i)
     {
         work[i] = {share(distances[i]), share(i)};
-        if (distances[i] < k)
+        if (!study && distances[i] < k)
             reference[distances[i]] = {Ring(distances[i]), Ring(i)};
         fixture_checksum = (fixture_checksum ^ uint64_t(distances[i])) * 1099511628211ULL;
     }
 
+    vector<std::pair<int, int>> clear_candidates;
+    vector<size_t> candidate_mask;
+    vector<int> wires;
+    uint64_t candidate_checksum=1469598103934665603ULL;
+    if (study)
+    {
+        wires.resize(n);
+        std::iota(wires.begin(), wires.end(), 0);
+        for (const auto& layer : plan.blocks.fused_block_levels)
+            for (size_t i = 0; i < layer.size(); i += 2)
+                if (distances[wires[layer[i]]] > distances[wires[layer[i + 1]]])
+                    std::swap(wires[layer[i]], wires[layer[i + 1]]);
+        for (const auto& source : plan.blocks.plan.blocks)
+            for (int i = 0; i < source.keep; ++i)
+            {
+                const auto row = wires[source.real_begin + source.network.output_wires[i]];
+                clear_candidates.emplace_back(distances[row], row);
+                candidate_checksum=(candidate_checksum^uint64_t(distances[row]))*1099511628211ULL;
+                candidate_checksum=(candidate_checksum^uint64_t(row))*1099511628211ULL;
+            }
+        vector<size_t> order(clear_candidates.size());
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            return clear_candidates[a].first < clear_candidates[b].first;
+        });
+        candidate_mask.resize(clear_candidates.size());
+        for (int i = 0; i < k; ++i)
+        {
+            candidate_mask[order[i]] = 1;
+            const auto& [distance, row] = clear_candidates[order[i]];
+            reference[i] = {Ring(distance), Ring(row)};
+        }
+    }
+
+    std::unique_ptr<KonaLocal::Executor> executor;
+    if (mode == "parallel")
+        executor = std::make_unique<KonaLocal::Executor>(cpu_groups[party], [] { bigint::init_thread(); });
+    uint64_t input_share_checksum = 1469598103934665603ULL;
+    if (study)
+        for (const auto& pair : work)
+            for (const auto& share : pair)
+                input_share_checksum = (input_share_checksum ^ share.get_limb(0)) * 1099511628211ULL;
     Names names;
     Server::start_networking(names, party, 2, args.count("-h") ? args.at("-h") : "localhost",
             port, Names::DEFAULT_PORT);
@@ -158,12 +291,16 @@ int run(int argc, char** argv)
         const auto start = Clock::now();
         operation();
         const auto end = Clock::now();
-        const auto comm = player.total_comm() - before;
+        auto comm = player.total_comm() - before;
         Metric metric;
         metric.ms = std::chrono::duration<double, std::milli>(end - start).count();
         metric.bytes = comm.sent;
-        for (const auto& entry : comm)
+        for (auto& entry : comm)
+        {
             metric.actions += entry.second.rounds;
+            if (study)
+                metric.communication_ms += 1000 * entry.second.timer.elapsed();
+        }
         metric.evaluations = dcf.get_stats().evaluate_calls - evaluations;
         return metric;
     };
@@ -186,6 +323,25 @@ int run(int argc, char** argv)
         totals.at(name)+=measure(operation);
     };
     Metric block,terminal;
+    vector<Metric> block_times(isolated.size());
+    auto measure_block = [&](size_t index, auto operation) {
+        block_times[index] = measure(operation);
+    };
+    struct LayerCheck
+    {
+        const vector<int>* indices;
+        vector<Ring> bits;
+        vector<Pair> touched;
+    };
+    vector<LayerCheck> layer_checks;
+    auto check_layer = [&](const auto& shares, const auto& indices, auto&& bits) {
+        if (!study)
+            return;
+        auto& layer = layer_checks.emplace_back(LayerCheck{&indices, std::move(bits), {}});
+        layer.touched.reserve(indices.size());
+        for (int index : indices)
+            layer.touched.push_back(shares[index]);
+    };
     auto record_parent=[&](const char* name,auto operation) {
         (std::string_view(name)=="block_cong"?block:terminal)=measure(operation);
     };
@@ -196,7 +352,8 @@ int run(int argc, char** argv)
     player.exchange_concurrent(ready,peer);
     auto online=measure([&] {
         output=KonaCutV3::execute(work,plan,profile,policy,dcf,&player,
-                record_parent,record_batch,record_local);
+                record_parent,record_batch,record_local,
+                {study, mode == "isolated" ? &isolated : nullptr, executor.get()}, measure_block, check_layer);
     });
 
     bool accounting=true;
@@ -219,6 +376,7 @@ int run(int argc, char** argv)
         parent.items=children.items;
         Metric other;
         other.ms=parent.ms-children.ms;
+        other.communication_ms=parent.communication_ms-children.communication_ms;
         return other;
     };
     totals["block_cong_other"]=close(block,block_steps);
@@ -232,6 +390,8 @@ int run(int argc, char** argv)
             totals.at("matrix_compare").items==plan.terminal.matrix_comparators &&
             totals.at("rank_mask").items==plan.terminal.mask_comparators;
 
+    uint64_t mask_checksum=1469598103934665603ULL;
+    uint64_t rank_checksum=1469598103934665603ULL;
     // Reveal synthetic outputs only after timing. Also check ordered block survivors.
     octetStream check_out, check_in;
     for (size_t i = 0; i < output.candidates.size(); ++i)
@@ -240,6 +400,9 @@ int run(int argc, char** argv)
         output.candidates[i][1].pack(check_out);
         (output.mask.empty() ? Ring(party) : output.mask[i]).pack(check_out);
     }
+    if (study)
+        for (const auto& rank : output.rank)
+            rank.pack(check_out);
     player.exchange_concurrent(check_out, check_in);
     vector<Pair> selected;
     bool valid = true;
@@ -255,7 +418,14 @@ int run(int argc, char** argv)
         label += output.candidates[i][1];
         bit += output.mask.empty() ? Ring(party) : output.mask[i];
         valid &= bit.get_limb(0) <= 1;
-        valid &= !position || previous < distance.get_limb(0);
+        valid &= !position || (study ? previous <= distance.get_limb(0) : previous < distance.get_limb(0));
+        if (study)
+        {
+            valid &= distance.get_limb(0)==uint64_t(clear_candidates[i].first) &&
+                    label.get_limb(0)==uint64_t(clear_candidates[i].second) &&
+                    bit.get_limb(0)==candidate_mask[i];
+            mask_checksum=(mask_checksum^bit.get_limb(0))*1099511628211ULL;
+        }
         previous = distance.get_limb(0);
         if (++position == size_t(keeps[block_index]))
         {
@@ -265,16 +435,92 @@ int run(int argc, char** argv)
         if (bit.get_limb(0) == 1)
             selected.push_back({distance, label});
     }
-    std::sort(selected.begin(), selected.end(), [](const Pair& a, const Pair& b) {
+    const auto by_distance = [](const Pair& a, const Pair& b) {
         return a[0].get_limb(0) < b[0].get_limb(0);
-    });
+    };
+    if (study)
+        std::stable_sort(selected.begin(), selected.end(), by_distance);
+    else
+        std::sort(selected.begin(), selected.end(), by_distance);
     valid &= selected == reference;
+    if (study)
+    {
+        auto expected_rank = plan.terminal.initial_rank;
+        const auto& matrix = plan.terminal.matrix_idx;
+        for (size_t i = 0; i < matrix.size(); i += 2)
+        {
+            const int left = matrix[i], right = matrix[i + 1];
+            const bool greater = clear_candidates[left].first > clear_candidates[right].first;
+            ++expected_rank[greater ? left : right];
+        }
+        bool rank_valid = output.rank.size() == expected_rank.size();
+        for (size_t i = 0; i < output.rank.size(); ++i)
+        {
+            const auto rank = output.rank[i] + check_in.get<Ring>();
+            rank_valid &= i < expected_rank.size() && rank == Ring(expected_rank[i]);
+            rank_checksum=(rank_checksum^rank.get_limb(0))*1099511628211ULL;
+        }
+        rank_valid &= check_in.done();
+        valid &= rank_valid;
+        std::iota(wires.begin(), wires.end(), 0);
+        octetStream layer_out, layer_in;
+        for (const auto& layer : layer_checks)
+            for (size_t i = 0; i < layer.touched.size(); ++i)
+            {
+                layer.bits[i].pack(layer_out);
+                layer.touched[i][0].pack(layer_out);
+                layer.touched[i][1].pack(layer_out);
+            }
+        player.exchange_concurrent(layer_out, layer_in);
+        bool layer_valid = true;
+        size_t checked_pairs = 0;
+        uint64_t layer_checksum = 1469598103934665603ULL;
+        for (const auto& layer : layer_checks)
+            for (size_t i = 0; i < layer.touched.size(); i += 2)
+            {
+                const auto& indices = *layer.indices;
+                auto& left = wires[indices[i]];
+                auto& right = wires[indices[i + 1]];
+                const bool swap = distances[left] > distances[right];
+                if (swap)
+                    std::swap(left, right);
+                for (size_t side = 0; side < 2; ++side)
+                {
+                    const auto index = i + side;
+                    const auto bit = layer.bits[index] + layer_in.get<Ring>();
+                    const auto distance = layer.touched[index][0] + layer_in.get<Ring>();
+                    const auto label = layer.touched[index][1] + layer_in.get<Ring>();
+                    const int row = wires[indices[index]];
+                    layer_valid &= bit == Ring(int(swap)) &&
+                            distance == Ring(distances[row]) && label == Ring(row);
+                    for (const auto& value : {Ring(indices[index]), bit, distance, label})
+                        layer_checksum = (layer_checksum ^ value.get_limb(0)) * 1099511628211ULL;
+                }
+                ++checked_pairs;
+            }
+        layer_valid &= layer_in.done() && checked_pairs == plan.blocks.plan.block_comparators;
+        valid &= layer_valid;
+        auto plain_sorted = distances;
+        std::sort(plain_sorted.begin(), plain_sorted.end());
+        for (size_t i = 0; i < selected.size() && i < size_t(k); ++i)
+            valid &= selected[i][0].get_limb(0)==uint64_t(plain_sorted[i]);
+        uint64_t candidate_share_checksum=1469598103934665603ULL;
+        for (const auto& pair : output.candidates)
+            for (const auto& value : pair)
+                candidate_share_checksum=(candidate_share_checksum^value.get_limb(0))*1099511628211ULL;
+        std::cout << "candidate_checksum=" << candidate_checksum
+                  << "\ncandidate_share_checksum=" << candidate_share_checksum
+                  << "\ninput_share_checksum=" << input_share_checksum << "\nmask_checksum=" << mask_checksum
+                  << "\nrank_checksum=" << rank_checksum << "\nrank_correctness=" << (rank_valid ? "PASS" : "FAIL")
+                  << "\nlayer_checksum=" << layer_checksum << "\nchecked_block_pairs=" << checked_pairs
+                  << "\nlayer_correctness=" << (layer_valid ? "PASS" : "FAIL") << '\n';
+    }
 
     for (const auto& batch : batches)
     {
         std::cout << "CUT_BATCH phase=" << batch.phase << " layer=" << batch.layer
                   << " width=" << batch.width << " backend=" << batch.backend;
-        print_metric(batch.metric);
+        print_metric(batch.metric, study);
         std::cout << '\n';
     }
     for (const auto& [name,metric]:totals)
@@ -283,13 +529,37 @@ int run(int argc, char** argv)
                 (name!="block_compare"||metric.items) && (name!="scs"||metric.items) &&
                 ((name!="rank_local"&&name!="rank_mask"&&name!="rank_mask_prepare")||!plan.terminal.direct);
         std::cout << "CUT_PHASE phase=" << name << " executed=" << executed;
-        print_metric(metric);
+        print_metric(metric, study);
         std::cout << '\n';
     }
     std::cout << "CUT_PHASE phase=topk executed=1";
-    print_metric(online);
-    std::cout << "\ntopk_online_ms=" << online.ms;
-    std::cout << "\naccounting_check=" << (accounting ? "PASS" : "FAIL")
+    print_metric(online, study);
+    std::cout << "\ntopk_online_ms=" << online.ms << '\n';
+    for (size_t b = 0; b < block_times.size(); ++b)
+    {
+        auto metric = block_times[b];
+        metric.rounds = metric.actions / 2;
+        metric.items = metric.evaluations / 2;
+        std::cout << "CUT_ISOLATED_BLOCK block=" << b << " length=" << layout[b];
+        print_metric(metric, true);
+        std::cout << '\n';
+    }
+    if (executor)
+    {
+        const auto& timing = executor->stage_timing();
+        std::cout << "CUT_LOCAL stages=" << timing.stages << " wall_ms=" << timing.wall_ms
+                  << " dispatch_ms=" << timing.dispatch_ms << " wait_ms=" << timing.wait_ms << '\n';
+        for (size_t i = 0; i < executor->size(); ++i)
+        {
+            const auto& worker = executor->worker_stats()[i];
+            std::cout << "CUT_WORKER worker=" << i << " cpu=" << worker.cpu
+                      << " core=" << KonaBenchAffinity::topology(worker.cpu, "core_id")
+                      << " siblings=" << KonaBenchAffinity::topology(worker.cpu, "thread_siblings_list")
+                      << " core_type=" << KonaBenchAffinity::topology(worker.cpu, "core_type")
+                      << " tasks=" << worker.tasks << " items=" << worker.items << " cpu_ms=" << worker.cpu_ms << '\n';
+        }
+    }
+    std::cout << "accounting_check=" << (accounting ? "PASS" : "FAIL")
               << "\ncorrectness=" << (valid ? "PASS" : "FAIL") << std::endl;
     return accounting && valid ? 0 : 1;
 }

@@ -1,0 +1,10 @@
+[
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "19,17,12",
+    "layout": "19,17,12",
+    "case": "layout-01-topk",
+    "scope": "topk"
+  }
+]

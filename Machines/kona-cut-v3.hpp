@@ -128,11 +128,56 @@ Output<64> execute_candidates(vector<SharePair<64>> candidates, const Plan& plan
 
 // The caller owns outer timers. These hooks wrap the same protocol calls for
 // either layout, with no logging, synchronization or result opening here.
-template<class Phase, class Batch, class Local>
+using IsolatedLevels = vector<vector<vector<int>>>;
+
+inline IsolatedLevels prepare_isolated_levels(const Plan& plan)
+{
+    IsolatedLevels result;
+    for (size_t b = 0; b < plan.blocks.plan.blocks.size(); ++b)
+    {
+        auto& levels = result.emplace_back();
+        for (const auto& level : plan.blocks.plan.blocks[b].network.levels)
+        {
+            auto& indices = levels.emplace_back();
+            indices.reserve(2 * level.size());
+            for (const auto& pair : level)
+            {
+                indices.push_back(plan.blocks.block_offsets[b] + pair[0]);
+                indices.push_back(plan.blocks.block_offsets[b] + pair[1]);
+            }
+        }
+    }
+    return result;
+}
+
+struct BlockExecution
+{
+    bool dcf_only = false;
+    const IsolatedLevels* isolated = nullptr;
+    KonaLocal::Executor* executor = nullptr;
+};
+
+struct DirectBlockMeasure
+{
+    template<class Operation>
+    void operator()(size_t, Operation&& operation) const { operation(); }
+};
+
+struct NoBlockLayerCheck
+{
+    template<class Shares, class Indices, class Bits>
+    void operator()(const Shares&, const Indices&, Bits&&) const {}
+};
+
+template<class Phase, class Batch, class Local, class MeasureBlock = DirectBlockMeasure,
+        class CheckLayer = NoBlockLayerCheck>
 Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
         const string& profile, const Policy& policy, KonaDcfCompare::Compare64<64>& dcf,
-        RealTwoPartyPlayer* player, Phase phase, Batch batch, Local local)
+        RealTwoPartyPlayer* player, Phase phase, Batch batch, Local local,
+        BlockExecution execution = {}, MeasureBlock measure_block = {}, CheckLayer check_layer = {})
 {
+    if ((execution.isolated || execution.executor) && !execution.dcf_only)
+        throw std::invalid_argument("isolated and parallel block execution require DCF");
     size_t depth = 0;
     auto observe_block = [&](const char*, size_t layer, size_t, auto operation) {
         depth = layer;
@@ -142,19 +187,34 @@ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
             auto&, auto*) {
         const size_t width = indices.size() / 2;
         vector<Z2<64>> bits(indices.size());
-        const auto backend = policy.choose(width, profile);
+        const auto backend = execution.dcf_only ? Backend::DCF : policy.choose(width, profile);
         batch("block_compare", depth, width, backend, [&] {
-            KonaReducedDepthHybrid::compare_pairs<64>(
-                    shares, indices, bits, true, profile, policy, dcf, player);
+            if (execution.dcf_only)
+                dcf.compare_in_vec(shares, indices, bits, true,
+                        KonaBenchConfig::dcf_chunk(), execution.executor);
+            else
+                KonaReducedDepthHybrid::compare_pairs<64>(
+                        shares, indices, bits, true, profile, policy, dcf, player);
         });
         batch("scs", depth, width, Backend::AUTO, [&] {
             KonaCongKonaAdapter::ss_vec_kona_l2<64>(shares, indices, bits, player);
         });
+        check_layer(shares, indices, std::move(bits));
         return backend;
     };
     phase("block_cong", [&] {
-        execute_blocks<64>(work, plan.blocks, profile, policy, dcf, player,
-                observe_block, split_layer);
+        if (!execution.isolated)
+            execute_blocks<64>(work, plan.blocks, profile, policy, dcf, player,
+                    observe_block, split_layer);
+        else
+            for (size_t b = 0; b < execution.isolated->size(); ++b)
+                measure_block(b, [&] {
+                    for (const auto& indices : execution.isolated->at(b))
+                    {
+                        split_layer(work, indices, profile, policy, dcf, player);
+                        ++depth;
+                    }
+                });
     });
 
     Output<64> output;

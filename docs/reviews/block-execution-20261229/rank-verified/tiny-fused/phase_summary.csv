@@ -1,0 +1,14 @@
+case,scope,layout,phase,samples,mean_ms,median_ms,sd_ms,cv,min_ms,max_ms,mean_sent_bytes,mean_items
+layout-01-topk,topk,"2,1",block_compare,1,0.096966,0.096966,,,0.096966,0.096966,8,1
+layout-01-topk,topk,"2,1",block_cong,1,0.371942,0.371942,,,0.371942,0.371942,72,2
+layout-01-topk,topk,"2,1",block_cong_other,1,0.007446,0.007446,,,0.007446,0.007446,0,0
+layout-01-topk,topk,"2,1",candidate_collect,1,0.000126,0.000126,,,0.000126,0.000126,0,0
+layout-01-topk,topk,"2,1",matrix_compare,1,0.026618,0.026618,,,0.026618,0.026618,8,1
+layout-01-topk,topk,"2,1",rank_local,1,9.2e-05,9.2e-05,,,9.2e-05,9.2e-05,0,0
+layout-01-topk,topk,"2,1",rank_mask,1,0.239172,0.239172,,,0.239172,0.239172,16,2
+layout-01-topk,topk,"2,1",rank_mask_prepare,1,6.3e-05,6.3e-05,,,6.3e-05,6.3e-05,0,0
+layout-01-topk,topk,"2,1",scs,1,0.26753,0.26753,,,0.26753,0.26753,64,1
+layout-01-topk,topk,"2,1",terminal,1,0.271422,0.271422,,,0.271422,0.271422,24,3
+layout-01-topk,topk,"2,1",terminal_other,1,0.005351,0.005351,,,0.005351,0.005351,0,0
+layout-01-topk,topk,"2,1",topk_other,1,0.001317,0.001317,,,0.001317,0.001317,0,0
+layout-01-topk,topk,"2,1",topk,1,0.644681,0.644681,,,0.644681,0.644681,96,3

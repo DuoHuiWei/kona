@@ -1,0 +1,3 @@
+case,layout,trial,party,worker,cpu,core,siblings,core_type,tasks,items,cpu_ms
+layout-01-topk,"19,17,12",1,0,0,0,0,0-1,UNKNOWN,24,212,2.408909000
+layout-01-topk,"19,17,12",1,1,0,2,1,2-3,UNKNOWN,24,212,2.104048000

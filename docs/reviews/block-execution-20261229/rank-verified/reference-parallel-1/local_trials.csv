@@ -1,0 +1,3 @@
+case,layout,trial,party,stages,wall_ms,dispatch_ms,wait_ms
+layout-01-topk,"19,17,12",1,0,24,2.273477000,0.003819000,0.000584000
+layout-01-topk,"19,17,12",1,1,24,1.986512000,0.003778000,0.000571000

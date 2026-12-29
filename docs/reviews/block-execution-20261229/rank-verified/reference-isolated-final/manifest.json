@@ -1,0 +1,107 @@
+{
+  "n": 48,
+  "k": 3,
+  "profile": {
+    "version": "20261108-serialized-v4",
+    "action": "apply",
+    "profile": "super-dc",
+    "container": "kona-dev",
+    "dev": "lo",
+    "rate_per_direction": "10gbit",
+    "one_way_delay": "0.05ms",
+    "parent_rate": "20gbit",
+    "pacing": "serialized"
+  },
+  "chunking": "off",
+  "repeats": 1,
+  "cpu": [
+    0,
+    2
+  ],
+  "core_exclusivity": "NOT_VERIFIED",
+  "jobs": [
+    {
+      "trial": 1,
+      "option": "--block-sizes",
+      "value": "19,17,12",
+      "layout": "19,17,12",
+      "case": "layout-01-topk",
+      "scope": "topk"
+    }
+  ],
+  "block_execution": "isolated",
+  "block_backend": "DCF",
+  "cores_per_party": 1,
+  "cpu_groups": [
+    [
+      0
+    ],
+    [
+      2
+    ]
+  ],
+  "fixture": "unique",
+  "measurement_kind": "component_correctness",
+  "source_revision": "4fa82311e57c3d386dbf9ddbc97741c1dcbec9f7",
+  "source_sha256": {
+    "Machines/kona-active-bitpack.hpp": "a8b51d114b85c15fb1ede412d1f55b090cdd570b32aa53df689678121b29d271",
+    "Machines/kona-bench-affinity.hpp": "bb4b219bd5953dfa4a8412fc23857672f2a3a7ce4a8b9aaf92d69c1df50cbf13",
+    "Machines/kona-bench-config.hpp": "4035b6543370d59cece802502c7cc212dcb38391f41b831f891c0289f9d9efb5",
+    "Machines/kona-comparator-tcp-diagnostics.hpp": "d005088a39f0c5285107f7b4f66a490b3507a92555c74e172be8e349ff873568",
+    "Machines/kona-cong-kona-adapter.hpp": "9ab9b5aeee93a73d56f8500eb82727268f97497cc7b5814682c26ab00d6dfcc9",
+    "Machines/kona-cong-rotated-msb-adapter.hpp": "f9a1f71c7cc257c68bd39c3f1666c1f211b8dab6824d2838e3f7e963d5b20121",
+    "Machines/kona-cong-topk.hpp": "c0f850063a9c77cc816e5a274764377e06ef23638f6d8b1c0d669009951f5642",
+    "Machines/kona-cut-v3-bench.cpp": "104b9250e4b7c04a8e661e686051e9f1cd30ffc6579ffde0c815590ad0be6bcc",
+    "Machines/kona-cut-v3-selector.hpp": "52e70d0cf6bc4fabdd79625842bc9bea13cb8a2b61fc64500e29f71201661445",
+    "Machines/kona-cut-v3.hpp": "ada36db4ae6554acc28fc7d212ddf11a8ae1b464c26d23bc1223005a437d87b8",
+    "Machines/kona-dcf-compare.hpp": "01e9091a3a1fb026be1f68c802f6f5491a01fcafae14644e3138f48953b7e25d",
+    "Machines/kona-dcf-test-material.hpp": "52c32b8483d9ebebce8178acc8f8781a764ab4f8f6818e0e59abf8f7267c1842",
+    "Machines/kona-local-executor.hpp": "83a14957a5c424a5cf7c53cf86102b03e97a302cb46d34b8ac9745683861d60f",
+    "Machines/kona-mask-vote.hpp": "d611202864d5250b414b54b21c53432efdba7fb501bc36d54dddecb5e27d4571",
+    "Machines/kona-matrix-topk.hpp": "375f6a59c6a37568bbee0faf34011153e68109ed3b14a77283c30d1194ba73f6",
+    "Machines/kona-nhss-cong-pipeline.hpp": "a153ccb27a9c2edbe8c3f0769c495fe9d4b24817eca423c1f6adfb43c354eb5b",
+    "Machines/kona-nhss-distance.hpp": "101b39f202f03118e846cd9d6877f1f80c5fadc27f1e471f714fcd0e2fc0dbad",
+    "Machines/kona-ordered-block-terminal-networks.hpp": "e31615620461462806a697bbbe8881d2c74c10c44e601f7a840cd9d522afc867",
+    "Machines/kona-pcr-compare.hpp": "8118eb5c3b55c47831d2b995ba9a2d5b51cc2009cf2eb3be801184b9b207c9c4",
+    "Machines/kona-reduced-depth-cong-topk.hpp": "6849ceaaaa4aedec19e73e546663e0e4ffacf5bc2f0679b673ec4c8a510841e1",
+    "Machines/kona-reduced-depth-hybrid-adapter.hpp": "61b8cd27aa79f02585ec9575ade991b624a175ded0861eaf3677d1cbd5580e1f",
+    "Machines/kona-rotated-msb-compare.hpp": "e378ea01051145b7d245a6806ffb74774522fe0723964e44fa6c6782db01a004",
+    "Machines/kona-share-conversion.hpp": "d5d8a334ef35d3ce005e1354f78b7eb60f655b9245a646d9ac8de1bfa7891369",
+    "Makefile": "240d3e3c25daa91f9a454c901cdf1e1fcdaaa6a5f260dedaf2be03b21ea0179b",
+    "Networking/AllButLastPlayer.h": "7f5fc5b6d8208d7e2ce3db1275ab1bf1a7477421bf71738c0fb883597444418c",
+    "Networking/CryptoPlayer.cpp": "f5cb7077bddb3951a402e068e97e5f26a8139abf79b153e3efd7a766f6334666",
+    "Networking/CryptoPlayer.h": "efedea481fd52d6710282f5513e6bf87e1651c8b97201c9cba1c9c320f131e5d",
+    "Networking/Exchanger.h": "a121517c9bc5d13c91f406ae2155b9071c2abe8f62d0aa56b2f92ff423eced4a",
+    "Networking/Player.cpp": "63dea43b953e1f820b3fd7ee4efd09edac5f857c85e29b554ef2ceba29fba8b1",
+    "Networking/Player.h": "30214a283262042ae60252b2aa58ed1319cbfca42af049ab138cea462fdf9104",
+    "Networking/PlayerBuffer.h": "d63d0ff3b7018dc890e1027b53c8b89e6b0ec616ccda6015d4365070b9600ace",
+    "Networking/PlayerCtSocket.h": "15b9a0b9b3eb1430a92ddc9323a5622975bb25955d7b0fd88c56e1b1542db1f7",
+    "Networking/Receiver.cpp": "0d6deca58a2364cee6660d56f94e1436d254b915d55f660209570c860cbd4bb2",
+    "Networking/Receiver.h": "85d311cbe1d83d17d09b8e7b3941d51faf3b02056e69066f8d0b701c1180ec62",
+    "Networking/Sender.cpp": "98bb38b2512139aada3906d5a2b07d7ec7e7d395ea2253a70b1ae2f426678db8",
+    "Networking/Sender.h": "28f9d098508c7e4da833999bcbf76e81fef1ed8c10b928d8e138291c00a3a546",
+    "Networking/Server.cpp": "6d7e3e36786b53088c227a21ca1a530f111a21ae829ea3c1bd2b4c9d07d4c54a",
+    "Networking/Server.h": "dc7a2edd6f9a76448003ab824c5fe4f8d501bf03a4122579cca56b7d1696d1f7",
+    "Networking/ServerSocket.cpp": "2f2b2cdc76f0695fc49d61df646298a16cd7b573794060fd8633e345c7f04768",
+    "Networking/ServerSocket.h": "b5e89233f42545e6e195b9d469e1350ddca5bf5fe31a8320013770717ca0c626",
+    "Networking/data.h": "593fc9991617fb9d3c2d448c8070da613da61d07763f22c68601297252f0f4cd",
+    "Networking/sockets.cpp": "89c49528e716f8d581337db1e1528b9d88bfaa4320d3a8e5cf5a5a5e13c81321",
+    "Networking/sockets.h": "321b117742e7aad18a62884a4a274ab90314e387023f79bccc5f78e47a1023dd",
+    "Networking/ssl_sockets.h": "ce2de91dd411780506bfdc194240061d39fb9f1c2a2ccf13f0f317fe6e1ca1be",
+    "Scripts/codex-container-build.sh": "54e2662dc1107d4dd0309c1073de7756e791172e51aed6bee708b2843fb0c96d",
+    "Scripts/container-network.sh": "3f63f12dd93d3b52688441ea1c223f73d2852328379ccc535c9b399c88dec7b0",
+    "Scripts/kona-bench-log.sh": "86d3edff44715d9678c61eed613c7e3fad00a37e44cf2c1772bf45ad785387b5",
+    "Scripts/kona_network_validation.py": "b0a92985346df325783b94a781000e8cdf55eabcf33c9d94ad52eab2c17fe62a",
+    "Scripts/run-cut-v3-bench.py": "f3311d6b69f3986332895649883544fbbb14b0a8ae12dec9b62837b2cd00ec75",
+    "Tools/octetStream.cpp": "5c7ac5ab22e862d5267c2b37387dad81e07f040d81a84a7b83ab749fc2cbe38a",
+    "Tools/octetStream.h": "837d3b1ce4556f9610bf447240d9e367c9fcbf6a7cc88c85f990659595e87b3c"
+  },
+  "runtime": "/tmp/kona-cut-v3-gys0v7pc",
+  "binary_and_material_sha256": [
+    "87985dcdff31441a69ebc368ec6ff96c77b97fbcdabab4a53d0b84e1b0dc4828  /usr/src/Garnet/kona-cut-v3-bench.x",
+    "68f8d1159430a7fb45d7f0ec8bfb08490f117391686cd4d15cdd576b1117cc36  /tmp/kona-cut-v3-gys0v7pc/Player-Data/2-fss/k0",
+    "def60b4115097d33877bb67a716f7b00f1a32b56bbba46aa71e94b014105de55  /tmp/kona-cut-v3-gys0v7pc/Player-Data/2-fss/k1",
+    "c8181e0f3978eab587d7bd1b3c3065bec743c1a48aa82809d25e62c92e30e2fb  /tmp/kona-cut-v3-gys0v7pc/Player-Data/2-fss/r0",
+    "d1e806ffc6fef34d0b882d594bb9575e4eff8af236ac69955f0fe84cac3ca376  /tmp/kona-cut-v3-gys0v7pc/Player-Data/2-fss/r1"
+  ]
+}

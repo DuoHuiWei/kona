@@ -1,0 +1,10 @@
+{
+  "status": "COMPLETED",
+  "error": null,
+  "completed_pairs": 3,
+  "planned_pairs": 3,
+  "cleanup": [
+    0,
+    0
+  ]
+}

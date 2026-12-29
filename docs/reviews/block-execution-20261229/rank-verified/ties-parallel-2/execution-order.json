@@ -1,0 +1,26 @@
+[
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "65",
+    "layout": "65",
+    "case": "layout-01-topk",
+    "scope": "topk"
+  },
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "32,32,1",
+    "layout": "32,32,1",
+    "case": "layout-02-topk",
+    "scope": "topk"
+  },
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "13,13,13,13,13",
+    "layout": "13,13,13,13,13",
+    "case": "layout-03-topk",
+    "scope": "topk"
+  }
+]

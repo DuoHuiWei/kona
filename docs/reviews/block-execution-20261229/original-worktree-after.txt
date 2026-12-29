@@ -1,0 +1,36 @@
+ M Machines/knn-bench.cpp
+ M Machines/kona-comparator-crossover-bench.cpp
+ M Machines/kona-cut-v3-bench.cpp
+ M Machines/kona-cut-v3.hpp
+ M Machines/kona-dcf-compare.hpp
+ M Machines/topk-network-ablation-bench.cpp
+ M Scripts/run-comparator-crossover.py
+ M Scripts/run-cut-v3-bench.py
+ M Scripts/run-knn-experiment.py
+ M Scripts/run-topk-network-ablation.py
+ M deps/mpir
+?? ConstantPP/data/
+?? Dockerfile.backup
+?? Dockerfile.bullseye-archive
+?? Dockerfile.bullseye-archive.dockerignore
+?? Dockerfile.mpir-fixed
+?? Dockerfile.mpir-fixed.dockerignore
+?? HECompare/testdata/
+?? HECompare/tests/openfhe_tcga_compare_resolution_test_v2.cpp:Zone.Identifier
+?? HECompare/tests/tcga_resolution_v2_instructions.txt:Zone.Identifier
+?? KNN-experiment-res/
+?? Machines/hybrid-batch-distribution-bench.cpp
+?? Machines/kona-comparator-tcp-diagnostics.hpp
+?? Machines/kona-local-executor.hpp
+?? Scripts/kona-comparator-packet-capture.py
+?? Scripts/prepare-medical-datasets.py
+?? Scripts/run-hybrid-batch-distribution.py
+?? offline-online-exp/arcene_five_scheme_material_counts.md
+?? offline-online-exp/arcene_prep_time_evidence.md
+?? offline-online-exp/results/
+?? offline-online-exp/table4_ours_n16384_d32_k20_wan_20261109.md
+?? references/cong/cong_topk_no_wrap_simple.py:Zone.Identifier
+?? "references/cong/\344\270\215\351\200\217\345\205\211TOP-K-cong.pdf:Zone.Identifier"
+?? references/pcrreduce/pcr-49.pdf:Zone.Identifier
+?? references/pcrreduce/pcr_final_carry_reduce_uint64.py:Zone.Identifier
+?? reports/

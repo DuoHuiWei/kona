@@ -1,0 +1,14 @@
+case,scope,layout,trial,critical_party,phase,executed,online_ms,sent_bytes,theoretical_rounds,exchange_rounds,transport_actions,dcf_evaluate_calls,items,ms_per_item,communication_ms,local_wall_ms,terminal_critical_party,terminal_critical_ms,P0_online_ms,P1_online_ms
+layout-01-topk,topk,"2,1",1,0,block_compare,1,0.139139,8,1,1,2,2,1,0.139139,0.079901,0.059238,0,0.139139,0.139139,0.126279
+layout-01-topk,topk,"2,1",1,0,block_cong,1,0.220052,72,2,2,4,2,2,0.110026,0.154794,0.065258,0,0.220052,0.220052,0.233525
+layout-01-topk,topk,"2,1",1,0,block_cong_other,1,0.004593,0,0,0,0,0,0,0.0,0.0,0.004593,0,0.004593,0.004593,0.005348
+layout-01-topk,topk,"2,1",1,0,candidate_collect,1,0.000164,0,0,0,0,0,0,0.0,0.0,0.000164,0,0.000164,0.000164,0.000124
+layout-01-topk,topk,"2,1",1,0,matrix_compare,1,0.097655,8,1,1,2,2,1,0.097655,0.079367,0.018288,0,0.097655,0.097655,0.083276
+layout-01-topk,topk,"2,1",1,0,rank_local,1,0.000147,0,0,0,0,0,0,0.0,0.0,0.000147,0,0.000147,0.000147,0.000412
+layout-01-topk,topk,"2,1",1,0,rank_mask,1,0.119336,16,1,1,2,4,2,0.059668,0.083196,0.03614,0,0.119336,0.119336,0.111489
+layout-01-topk,topk,"2,1",1,0,rank_mask_prepare,1,4.9e-05,0,0,0,0,0,0,0.0,0.0,4.9e-05,0,4.9e-05,4.9e-05,5.2e-05
+layout-01-topk,topk,"2,1",1,0,scs,1,0.07632,64,1,1,2,0,1,0.07632,0.074893,0.001427,0,0.07632,0.07632,0.101898
+layout-01-topk,topk,"2,1",1,0,terminal,1,0.22347,24,2,2,4,6,3,0.07449,0.162563,0.060907,0,0.22347,0.22347,0.20191
+layout-01-topk,topk,"2,1",1,0,terminal_other,1,0.006119,0,0,0,0,0,0,0.0,0.0,0.006119,0,0.006119,0.006119,0.006557
+layout-01-topk,topk,"2,1",1,0,topk_other,1,0.001067,0,0,0,0,0,0,0.0,0.0,0.001067,0,0.001067,0.001067,0.001303
+layout-01-topk,topk,"2,1",1,0,topk,1,0.444589,96,4,4,8,8,3,0.148196333,0.317357,0.127232,0,0.444589,0.444589,0.436738

@@ -1,0 +1,13 @@
+case,layout,trial,party,worker,cpu,core,siblings,core_type,tasks,items,cpu_ms
+layout-01-topk,65,1,0,0,0,0,0-1,UNKNOWN,36,164,1.929253000
+layout-01-topk,65,1,0,1,4,2,4-5,UNKNOWN,28,152,1.645512000
+layout-01-topk,65,1,1,0,2,1,2-3,UNKNOWN,36,164,1.827081000
+layout-01-topk,65,1,1,1,6,3,6-7,UNKNOWN,28,152,1.676145000
+layout-02-topk,"32,32,1",1,0,0,0,0,0-1,UNKNOWN,24,150,1.724064000
+layout-02-topk,"32,32,1",1,0,1,4,2,4-5,UNKNOWN,24,150,1.547146000
+layout-02-topk,"32,32,1",1,1,0,2,1,2-3,UNKNOWN,24,150,1.765048000
+layout-02-topk,"32,32,1",1,1,1,6,3,6-7,UNKNOWN,24,150,1.712417000
+layout-03-topk,"13,13,13,13,13",1,0,0,0,0,0-1,UNKNOWN,18,144,1.587501000
+layout-03-topk,"13,13,13,13,13",1,0,1,4,2,4-5,UNKNOWN,18,136,1.533406000
+layout-03-topk,"13,13,13,13,13",1,1,0,2,1,2-3,UNKNOWN,18,144,1.618106000
+layout-03-topk,"13,13,13,13,13",1,1,1,6,3,6-7,UNKNOWN,18,136,1.489599000
