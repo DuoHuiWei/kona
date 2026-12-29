@@ -18,7 +18,7 @@ import statistics
 import subprocess
 import time
 
-from kona_network_validation import NETWORK_CONFIG, check_network, network_contract
+from kona_network_validation import NETWORK_CONFIG, STUDY_NETWORK_CONFIG, check_network, network_contract
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = "/usr/src/Garnet"
@@ -37,7 +37,9 @@ def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--n", type=int, required=True)
     parser.add_argument("--k", type=int, required=True)
-    parser.add_argument("--profile", choices=NETWORK_CONFIG, default="wan")
+    parser.add_argument("--profile", choices=STUDY_NETWORK_CONFIG, default="wan")
+    parser.add_argument("--pcm-profile", choices=NETWORK_CONFIG,
+                        help="use an existing PCM policy independently of shaping")
     parser.add_argument("--repeats", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--chunking", choices=("on", "off"), default="off")
@@ -60,12 +62,14 @@ def cli():
 
     if len(set(args.scopes))!=len(args.scopes):parser.error("duplicate scope")
     study_options = (args.block_backend, args.cores_per_party, args.p0_cpus, args.p1_cpus, args.fixture,
-                     args.measurement, args.warmup)
+                     args.measurement, args.warmup, args.pcm_profile)
     if args.block_execution:
         if args.scopes != ["topk"] or args.chunking != "off" or args.block_backend != "dcf":
             parser.error("block execution requires --scopes topk --chunking off --block-backend dcf")
     elif any(x is not None for x in study_options):
         parser.error("study options require --block-execution")
+    if args.profile not in NETWORK_CONFIG and not args.pcm_profile:
+        parser.error("experimental shaping requires an explicit --pcm-profile")
     args.cores_per_party = args.cores_per_party or 1
     cpu_flags = (args.p0_cpus, args.p1_cpus)
     if (bool(cpu_flags[0]) != bool(cpu_flags[1]) or
@@ -353,6 +357,9 @@ def main():
     manifest = dict(n=args.n, k=args.k, profile=contract, chunking=args.chunking,
                     repeats=args.repeats, cpu=[0, 2], core_exclusivity="NOT_VERIFIED",
                     jobs=[dict(trial=trial, **case) for trial, case in jobs])
+    protocol_profile = args.pcm_profile or args.profile
+    if args.pcm_profile:
+        manifest["pcm_profile"] = protocol_profile
     measurement = args.measurement or "validation"
     warmup = args.warmup or 0
     if args.block_execution:
@@ -460,7 +467,7 @@ print(runtime)
                 save_json(out / "execution-order.json", order)
                 checks.append(dict(job=name, boundary="before", **snapshot(f"{name}-before")))
                 save_json(out / "network-validation.json", checks)
-                bench = ["--n", str(args.n), "--k", str(args.k), "--profile", args.profile,
+                bench = ["--n", str(args.n), "--k", str(args.k), "--profile", protocol_profile,
                          "--chunking", args.chunking, case["option"], case["value"]]
                 if args.block_execution:
                     bench += ["--block-execution", args.block_execution, "--block-backend", args.block_backend,
@@ -480,7 +487,7 @@ print(runtime)
                     if f"BENCH_AFFINITY party={party} cpu={cpu} " not in log or "affinity_check=PASS" not in log:
                         raise RuntimeError("missing CPU affinity evidence")
                     meta, phases, layers = parse(log, dict(
-                        n=args.n, k=args.k, profile=args.profile, chunking=args.chunking, party=party,
+                        n=args.n, k=args.k, profile=protocol_profile, chunking=args.chunking, party=party,
                         layout=case["layout"], correctness="PASS", accounting_check="PASS"))
                     if args.block_execution:
                         expected = dict(block_execution=args.block_execution, block_backend="DCF",

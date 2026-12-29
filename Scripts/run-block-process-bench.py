@@ -16,7 +16,7 @@ import subprocess as sp
 import sys
 import time
 
-from kona_network_validation import NETWORK_CONFIG, check_network, network_contract
+from kona_network_validation import NETWORK_CONFIG, STUDY_NETWORK_CONFIG, check_network, network_contract
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCKER = ["docker", "exec", "kona-dev"]
@@ -191,7 +191,7 @@ def inside(args):
                        [candidates[j, p][0] for j in range(1, len(layout))])
                 gate = gates[i][0]
                 args_worker = [os.getpid(), p, b, row["cpu"], ports[b], args.k, args.layout,
-                               args.profile, args.fixture, args.measurement, ready_write, gate, *ipc]
+                               args.pcm_profile or args.profile, args.fixture, args.measurement, ready_write, gate, *ipc]
                 log = files.enter_context((logs / f"block-{b}-P{p}.log").open("wb"))
                 children.append(sp.Popen(
                     [f"{REMOTE}/{TARGET}", *map(str, args_worker)],
@@ -394,6 +394,8 @@ def outer(args):
         manifest = dict(revision=revision, sources=hashes, layout=args.layout, k=args.k, profile=contract,
                         fixture=args.fixture, measurement=args.measurement, material_mode="cached-l2",
                         chunking="off", cpu_groups=[group[:len(parse_layout(args.layout))] for group in CPU_GROUPS])
+        if args.pcm_profile:
+            manifest["pcm_profile"] = args.pcm_profile
         save(out / "manifest.json", manifest)
         runtime = None
         touched = False
@@ -462,6 +464,8 @@ print(runtime)
                    "python3", f"{REMOTE}/Scripts/run-block-process-bench.py", "--inside",
                    "--layout", args.layout, "--k", str(args.k), "--profile", args.profile,
                    "--fixture", args.fixture, "--measurement", args.measurement, "--timeout", str(args.timeout)]
+            if args.pcm_profile:
+                cmd += ["--pcm-profile", args.pcm_profile]
             if args.inject_exit:
                 cmd.append("--inject-exit")
             with (out / "supervisor.log").open("w") as log:
@@ -516,7 +520,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--layout", required=True)
     parser.add_argument("--k", required=True, type=int)
-    parser.add_argument("--profile", choices=NETWORK_CONFIG, required=True)
+    parser.add_argument("--profile", choices=STUDY_NETWORK_CONFIG, required=True)
+    parser.add_argument("--pcm-profile", choices=NETWORK_CONFIG,
+                        help="use an existing PCM policy independently of shaping")
     parser.add_argument("--fixture", choices=("unique", "ties"), default="unique")
     parser.add_argument("--measurement", choices=("validation", "performance"), default="validation")
     parser.add_argument("--timeout", type=int, default=120)
@@ -527,6 +533,8 @@ def main():
     if (args.timeout <= 0 or not 1 <= args.k <= sum(parse_layout(args.layout)) or
             (not args.inside and args.output is None)):
         parser.error("invalid size, timeout or output directory")
+    if args.profile not in NETWORK_CONFIG and not args.pcm_profile:
+        parser.error("experimental shaping requires an explicit --pcm-profile")
     signal.signal(signal.SIGTERM, interrupted)
     if args.inside:
         inside(args)

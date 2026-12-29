@@ -9,7 +9,11 @@ ROOT=Path(__file__).resolve().parents[1]
 NETWORK_SCRIPT=ROOT/'Scripts/container-network.sh'
 NETWORK_SOURCE=NETWORK_SCRIPT.read_text()
 DEFAULT_PACING=re.search(r'^PACING=([a-z]+)$',NETWORK_SOURCE,re.M).group(1)
-NETWORK_CONFIG={name:dict(rate=rate,delay=delay) for name,rate,delay in re.findall(r'([a-z-]+)\) PARENT_RATE=\S+; RATE=(\S+); DELAY=([^ ;]+)',NETWORK_SOURCE)}
+STUDY_NETWORK_CONFIG={name:dict(rate=rate,delay=delay) for name,rate,delay in re.findall(r'([a-z-]+)\) PARENT_RATE=\S+; RATE=(\S+); DELAY=([^ ;]+)',NETWORK_SOURCE)}
+EXPERIMENTAL_PROFILES = ("low-bw-low-delay", "high-bw-high-delay")
+NETWORK_CONFIG = {name: values for name, values in STUDY_NETWORK_CONFIG.items()
+                  if name not in EXPERIMENTAL_PROFILES}
+
 def profile_metadata(text):
  lines=[line for line in text.splitlines() if line.startswith('NETWORK_PROFILE ')]
  if len(lines)!=1:raise RuntimeError('Missing/ambiguous NETWORK_PROFILE evidence')
@@ -23,7 +27,7 @@ def network_contract(profile,pacing,container=None):
   raise RuntimeError('Invalid network source-of-truth contract')
  return contract
 def check_network(text,profile,pacing=DEFAULT_PACING,profile_log='',contract=None):
- config=NETWORK_CONFIG[profile]
+ config=STUDY_NETWORK_CONFIG[profile]
  expected=contract if contract is not None else network_contract(profile,pacing)
  metadata=profile_metadata(profile_log)
  for key in ['version','pacing','action','profile','container','dev','rate_per_direction','one_way_delay','parent_rate']:

@@ -32,6 +32,8 @@ Profiles (rate/delay per direction):
   mid-lan   500 Mbps  / 2 ms
   mid-wan   100 Mbps  / 8 ms
   super-dc  10 Gbps   / 0.05 ms
+  low-bw-low-delay    40 Mbps / 0.5 ms  (experimental, serialized)
+  high-bw-high-delay  1 Gbps  / 20 ms   (experimental, serialized)
 
 All profiles share the same HTB topology, burst/quantum, netem limit,
 offload settings and IPv4 destination-port parity classification.
@@ -79,12 +81,18 @@ RATE=""
 DELAY=""
 if [[ "$ACTION" == apply ]]; then
     case "$PROFILE" in
+        low-bw-low-delay) PARENT_RATE=80mbit; RATE=40mbit; DELAY=0.5ms ;;
+        high-bw-high-delay) PARENT_RATE=2gbit; RATE=1gbit; DELAY=20ms ;;
         lan) PARENT_RATE=2gbit; RATE=1gbit; DELAY=0.5ms ;;
         wan) PARENT_RATE=80mbit; RATE=40mbit; DELAY=20ms ;;
         mid-lan) PARENT_RATE=1gbit; RATE=500mbit; DELAY=2ms ;;
         mid-wan) PARENT_RATE=200mbit; RATE=100mbit; DELAY=8ms ;;
         super-dc) PARENT_RATE=20gbit; RATE=10gbit; DELAY=0.05ms ;;
         *) echo "Unknown/missing profile: $PROFILE" >&2; usage >&2; exit 2 ;;
+    esac
+    case "$PROFILE:$PACING" in
+        low-bw-low-delay:burst|high-bw-high-delay:burst)
+            echo 'Experimental profiles require serialized pacing' >&2; exit 2 ;;
     esac
 fi
 
