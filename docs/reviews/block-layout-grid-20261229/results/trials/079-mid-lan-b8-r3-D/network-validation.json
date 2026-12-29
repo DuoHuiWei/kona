@@ -1,0 +1,18 @@
+[
+  {
+    "job": "t001-layout-01",
+    "boundary": "before",
+    "profile": "mid-lan",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "500mbit"
+  },
+  {
+    "job": "t001-layout-01",
+    "boundary": "after",
+    "profile": "mid-lan",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "500mbit"
+  }
+]

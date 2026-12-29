@@ -1,0 +1,1 @@
+PASS: 135 serial pairs, 270 warmup records, source/build/material freeze, phase accounting and output identity.

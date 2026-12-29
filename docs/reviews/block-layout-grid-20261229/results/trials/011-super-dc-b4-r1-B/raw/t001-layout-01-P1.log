@@ -1,0 +1,320 @@
+record_type=environment
+started_utc=2026-12-29T09:49:20Z
+source_revision=c6967c061ac6ab0b83bc4d05352c15f71fac4ca7
+source_dirty=True
+run_id=011-super-dc-b4-r1-B/t001-layout-01
+command=timeout --kill-after=5 600 /usr/src/Garnet/kona-cut-v3-bench.x -p 1 --n 4096 --k 5 --profile super-dc --chunking off --block-sizes 1024\,1024\,1024\,1024 --block-execution fused --block-backend dcf --cores-per-party 1 --fixture unique --measurement performance --warmup 1 
+hostname=kona-dev
+cpu_affinity=pid 124270's current affinity list: 0-19
+source_sha256=daa313f03ea06fc82df8660ed0c5678b593b4c524766dcd2a36f78ba57003319  /usr/src/Garnet/Machines/kona-cut-v3-bench.cpp
+binary_sha256=8e820dd69f3db445ed3452ff5624639aa3fb8d24a8e178262028a824256f70ee  /usr/src/Garnet/kona-cut-v3-bench.x
+network_snapshot_begin
+qdisc htb 1: root refcnt 2 r2q 10000 default 0x30 direct_packets_stat 0 direct_qlen 1000
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 10: parent 1:10 limit 1000 delay 49us rate 10Gbit
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 20: parent 1:20 limit 1000 delay 49us rate 10Gbit
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+class htb 1:1 root rate 20Gbit ceil 20Gbit burst 1045000b cburst 1045000b 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 6546 ctokens: 6546
+
+class htb 1:10 parent 1:1 leaf 10: prio 0 rate 10Gbit ceil 10Gbit burst 1046250b cburst 1046250b 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 13093 ctokens: 13093
+
+class htb 1:20 parent 1:1 leaf 20: prio 0 rate 10Gbit ceil 10Gbit burst 1046250b cburst 1046250b 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 13093 ctokens: 13093
+
+class htb 1:30 root prio 0 rate 20Gbit ceil 20Gbit burst 1045000b cburst 1045000b 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 6546 ctokens: 6546
+
+filter parent 1: protocol ip pref 10 u32 chain 0 
+filter parent 1: protocol ip pref 10 u32 chain 0 fh 800: ht divisor 1 
+filter parent 1: protocol ip pref 10 u32 chain 0 fh 800::800 order 2048 key ht 800 bkt 0 flowid 1:10 not_in_hw  (rule hit 0 success 0)
+  match 00000000/00000001 at 20 (success 0 ) 
+filter parent 1: protocol ip pref 11 u32 chain 0 
+filter parent 1: protocol ip pref 11 u32 chain 0 fh 801: ht divisor 1 
+filter parent 1: protocol ip pref 11 u32 chain 0 fh 801::800 order 2048 key ht 801 bkt 0 flowid 1:20 not_in_hw  (rule hit 0 success 0)
+  match 00000001/00000001 at 20 (success 0 ) 
+Features for lo:
+rx-checksumming: on [fixed]
+tx-checksumming: on
+	tx-checksum-ipv4: off [fixed]
+	tx-checksum-ip-generic: on [fixed]
+	tx-checksum-ipv6: off [fixed]
+	tx-checksum-fcoe-crc: off [fixed]
+	tx-checksum-sctp: on [fixed]
+scatter-gather: on
+	tx-scatter-gather: on [fixed]
+	tx-scatter-gather-fraglist: on [fixed]
+tcp-segmentation-offload: off
+	tx-tcp-segmentation: off
+	tx-tcp-ecn-segmentation: off
+	tx-tcp-mangleid-segmentation: off
+	tx-tcp6-segmentation: off
+	tx-tcp-accecn-segmentation: off
+generic-segmentation-offload: off
+generic-receive-offload: off
+large-receive-offload: off [fixed]
+rx-vlan-offload: off [fixed]
+tx-vlan-offload: off [fixed]
+ntuple-filters: off [fixed]
+receive-hashing: off [fixed]
+highdma: on [fixed]
+rx-vlan-filter: off [fixed]
+vlan-challenged: on [fixed]
+tx-gso-robust: off [fixed]
+tx-fcoe-segmentation: off [fixed]
+tx-gre-segmentation: off [fixed]
+tx-gre-csum-segmentation: off [fixed]
+tx-ipxip4-segmentation: off [fixed]
+tx-ipxip6-segmentation: off [fixed]
+tx-udp_tnl-segmentation: off [fixed]
+tx-udp_tnl-csum-segmentation: off [fixed]
+tx-gso-partial: off [fixed]
+tx-tunnel-remcsum-segmentation: off [fixed]
+tx-sctp-segmentation: on
+tx-esp-segmentation: off [fixed]
+tx-udp-segmentation: on
+tx-gso-list: on
+tx-nocache-copy: off [fixed]
+loopback: on [fixed]
+rx-fcs: off [fixed]
+rx-all: off [fixed]
+tx-vlan-stag-hw-insert: off [fixed]
+rx-vlan-stag-hw-parse: off [fixed]
+rx-vlan-stag-filter: off [fixed]
+l2-fwd-offload: off [fixed]
+hw-tc-offload: off [fixed]
+esp-hw-offload: off [fixed]
+esp-tx-csum-hw-offload: off [fixed]
+rx-udp_tunnel-port-offload: off [fixed]
+tls-hw-tx-offload: off [fixed]
+tls-hw-rx-offload: off [fixed]
+rx-gro-hw: off [fixed]
+tls-hw-record: off [fixed]
+rx-gro-list: off
+macsec-hw-offload: off [fixed]
+rx-udp-gro-forwarding: off
+hsr-tag-ins-offload: off [fixed]
+hsr-tag-rm-offload: off [fixed]
+hsr-fwd-offload: off [fixed]
+hsr-dup-offload: off [fixed]
+network_snapshot_end
+test_status=STARTED
+BENCH_AFFINITY party=1 cpu=2 source=cpp_bench affinity_check=PASS package=0 core=1 thread_siblings=2-3 physical_core_separation=VISIBLE_TOPOLOGY_PASS core_exclusivity=NOT_VERIFIED
+n=4096
+k=5
+party=1
+profile=super-dc
+threshold=21
+chunking=off
+dcf_chunk=2147483647
+scs_mul_chunk=2147483647
+plan_ms=3.717437000
+network_structural_depth=36
+layout=1024,1024,1024,1024
+block_keeps=5,5,5,5
+candidate_count=20
+block_comparators=14296
+matrix_comparators=90
+rank_mask_comparators=20
+output_scope=candidate_mask
+fixture=cut-v3-permuted-unique-distance-v1
+CUT_BLOCK block=0 begin=0 length=1024 candidates=5
+CUT_BLOCK block=1 begin=1024 length=1024 candidates=5
+CUT_BLOCK block=2 begin=2048 length=1024 candidates=5
+CUT_BLOCK block=3 begin=3072 length=1024 candidates=5
+CUT_PLAN layer=0 width=2048
+CUT_PLAN layer=1 width=2048
+CUT_PLAN layer=2 width=1024
+CUT_PLAN layer=3 width=2048
+CUT_PLAN layer=4 width=1024
+CUT_PLAN layer=5 width=1024
+CUT_PLAN layer=6 width=1280
+CUT_PLAN layer=7 width=512
+CUT_PLAN layer=8 width=256
+CUT_PLAN layer=9 width=512
+CUT_PLAN layer=10 width=640
+CUT_PLAN layer=11 width=256
+CUT_PLAN layer=12 width=128
+CUT_PLAN layer=13 width=256
+CUT_PLAN layer=14 width=320
+CUT_PLAN layer=15 width=128
+CUT_PLAN layer=16 width=64
+CUT_PLAN layer=17 width=128
+CUT_PLAN layer=18 width=160
+CUT_PLAN layer=19 width=64
+CUT_PLAN layer=20 width=32
+CUT_PLAN layer=21 width=64
+CUT_PLAN layer=22 width=80
+CUT_PLAN layer=23 width=32
+CUT_PLAN layer=24 width=16
+CUT_PLAN layer=25 width=32
+CUT_PLAN layer=26 width=40
+CUT_PLAN layer=27 width=16
+CUT_PLAN layer=28 width=8
+CUT_PLAN layer=29 width=16
+CUT_PLAN layer=30 width=20
+CUT_PLAN layer=31 width=8
+CUT_PLAN layer=32 width=4
+CUT_PLAN layer=33 width=8
+block_execution=fused
+block_backend=DCF
+fixture=unique
+measurement=performance
+warmup_runs=1
+cores_per_party=1
+material_mode=cached-l2
+parallel_scope=none
+fixture_checksum=3200174170318366361
+setup_ms=5.016276000
+candidate_checksum=10073487163779459984
+candidate_share_checksum=10322666486509646099
+input_share_checksum=13851259282130115990
+mask_checksum=8410498861869552144
+rank_checksum=4496131721065070857
+rank_correctness=PASS
+layer_checksum=1469598103934665603
+checked_block_pairs=0
+layer_correctness=SKIPPED
+CUT_WARMUP correctness=PASS accounting=PASS online_ms=263.846643000 sent_bytes=1035772 theoretical_rounds=77 exchange_rounds=77 transport_actions=154 dcf_evaluate_calls=28632 items=4096 ms_per_item=0.064415684 communication_ms=7.548712000 local_wall_ms=256.297931000 dcf_eval_ms=254.404410000 dcf_correction_ms=0.589588000 dcf_local_ms=254.993998000
+CUT_BATCH phase=block_compare layer=0 width=2048 backend=DCF online_ms=36.480482000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=4096 items=2048 ms_per_item=0.017812735 communication_ms=0.147437000 local_wall_ms=36.333045000 dcf_eval_ms=36.235294000 dcf_correction_ms=0.082346000 dcf_local_ms=36.317640000
+CUT_BATCH phase=scs layer=0 width=2048 backend=SCS online_ms=1.324384000 sent_bytes=131072 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=2048 ms_per_item=0.000646672 communication_ms=1.132629000 local_wall_ms=0.191755000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=1 width=2048 backend=DCF online_ms=36.101292000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=4096 items=2048 ms_per_item=0.017627584 communication_ms=0.007187000 local_wall_ms=36.094105000 dcf_eval_ms=36.020801000 dcf_correction_ms=0.059481000 dcf_local_ms=36.080282000
+CUT_BATCH phase=scs layer=1 width=2048 backend=SCS online_ms=0.588161000 sent_bytes=131072 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=2048 ms_per_item=0.000287188 communication_ms=0.409512000 local_wall_ms=0.178649000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=2 width=1024 backend=DCF online_ms=17.788355000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=2048 items=1024 ms_per_item=0.017371440 communication_ms=0.006281000 local_wall_ms=17.782074000 dcf_eval_ms=17.743088000 dcf_correction_ms=0.029303000 dcf_local_ms=17.772391000
+CUT_BATCH phase=scs layer=2 width=1024 backend=SCS online_ms=0.211120000 sent_bytes=65536 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=1024 ms_per_item=0.000206172 communication_ms=0.167183000 local_wall_ms=0.043937000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=3 width=2048 backend=DCF online_ms=35.880740000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=4096 items=2048 ms_per_item=0.017519893 communication_ms=0.074517000 local_wall_ms=35.806223000 dcf_eval_ms=35.738123000 dcf_correction_ms=0.055074000 dcf_local_ms=35.793197000
+CUT_BATCH phase=scs layer=3 width=2048 backend=SCS online_ms=0.253706000 sent_bytes=131072 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=2048 ms_per_item=0.000123880 communication_ms=0.086694000 local_wall_ms=0.167012000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=4 width=1024 backend=DCF online_ms=18.105721000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=2048 items=1024 ms_per_item=0.017681368 communication_ms=0.186272000 local_wall_ms=17.919449000 dcf_eval_ms=17.882053000 dcf_correction_ms=0.029306000 dcf_local_ms=17.911359000
+CUT_BATCH phase=scs layer=4 width=1024 backend=SCS online_ms=0.070539000 sent_bytes=65536 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=1024 ms_per_item=0.000068886 communication_ms=0.033996000 local_wall_ms=0.036543000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=5 width=1024 backend=DCF online_ms=18.181117000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=2048 items=1024 ms_per_item=0.017754997 communication_ms=0.202395000 local_wall_ms=17.978722000 dcf_eval_ms=17.942897000 dcf_correction_ms=0.028784000 dcf_local_ms=17.971681000
+CUT_BATCH phase=scs layer=5 width=1024 backend=SCS online_ms=0.056552000 sent_bytes=65536 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=1024 ms_per_item=0.000055227 communication_ms=0.021466000 local_wall_ms=0.035086000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=6 width=1280 backend=DCF online_ms=22.750852000 sent_bytes=10240 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=2560 items=1280 ms_per_item=0.017774103 communication_ms=0.241545000 local_wall_ms=22.509307000 dcf_eval_ms=22.459038000 dcf_correction_ms=0.039289000 dcf_local_ms=22.498327000
+CUT_BATCH phase=scs layer=6 width=1280 backend=SCS online_ms=0.561838000 sent_bytes=81920 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=1280 ms_per_item=0.000438936 communication_ms=0.507805000 local_wall_ms=0.054033000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=7 width=512 backend=DCF online_ms=9.798599000 sent_bytes=4096 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=1024 items=512 ms_per_item=0.019137889 communication_ms=0.013200000 local_wall_ms=9.785399000 dcf_eval_ms=9.762392000 dcf_correction_ms=0.016330000 dcf_local_ms=9.778722000
+CUT_BATCH phase=scs layer=7 width=512 backend=SCS online_ms=0.045530000 sent_bytes=32768 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=512 ms_per_item=0.000088926 communication_ms=0.022969000 local_wall_ms=0.022561000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=8 width=256 backend=DCF online_ms=4.767254000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=512 items=256 ms_per_item=0.018622086 communication_ms=0.189399000 local_wall_ms=4.577855000 dcf_eval_ms=4.565263000 dcf_correction_ms=0.009042000 dcf_local_ms=4.574305000
+CUT_BATCH phase=scs layer=8 width=256 backend=SCS online_ms=0.456502000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=256 ms_per_item=0.001783211 communication_ms=0.443717000 local_wall_ms=0.012785000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=9 width=512 backend=DCF online_ms=10.055133000 sent_bytes=4096 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=1024 items=512 ms_per_item=0.019638932 communication_ms=0.006900000 local_wall_ms=10.048233000 dcf_eval_ms=10.023989000 dcf_correction_ms=0.017981000 dcf_local_ms=10.041970000
+CUT_BATCH phase=scs layer=9 width=512 backend=SCS online_ms=0.395811000 sent_bytes=32768 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=512 ms_per_item=0.000773068 communication_ms=0.371879000 local_wall_ms=0.023932000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=10 width=640 backend=DCF online_ms=11.154879000 sent_bytes=5120 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=1280 items=640 ms_per_item=0.017429498 communication_ms=0.004761000 local_wall_ms=11.150118000 dcf_eval_ms=11.124128000 dcf_correction_ms=0.020585000 dcf_local_ms=11.144713000
+CUT_BATCH phase=scs layer=10 width=640 backend=SCS online_ms=1.785443000 sent_bytes=40960 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=640 ms_per_item=0.002789755 communication_ms=1.756295000 local_wall_ms=0.029148000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=11 width=256 backend=DCF online_ms=4.503105000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=512 items=256 ms_per_item=0.017590254 communication_ms=0.008730000 local_wall_ms=4.494375000 dcf_eval_ms=4.482668000 dcf_correction_ms=0.008900000 dcf_local_ms=4.491568000
+CUT_BATCH phase=scs layer=11 width=256 backend=SCS online_ms=0.126307000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=256 ms_per_item=0.000493387 communication_ms=0.116628000 local_wall_ms=0.009679000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=12 width=128 backend=DCF online_ms=2.256501000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=256 items=128 ms_per_item=0.017628914 communication_ms=0.048814000 local_wall_ms=2.207687000 dcf_eval_ms=2.202029000 dcf_correction_ms=0.004060000 dcf_local_ms=2.206089000
+CUT_BATCH phase=scs layer=12 width=128 backend=SCS online_ms=0.104034000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=128 ms_per_item=0.000812766 communication_ms=0.099438000 local_wall_ms=0.004596000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=13 width=256 backend=DCF online_ms=4.603887000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=512 items=256 ms_per_item=0.017983934 communication_ms=0.040753000 local_wall_ms=4.563134000 dcf_eval_ms=4.549501000 dcf_correction_ms=0.009083000 dcf_local_ms=4.558584000
+CUT_BATCH phase=scs layer=13 width=256 backend=SCS online_ms=0.022166000 sent_bytes=16384 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=256 ms_per_item=0.000086586 communication_ms=0.011798000 local_wall_ms=0.010368000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=14 width=320 backend=DCF online_ms=5.718753000 sent_bytes=2560 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=640 items=320 ms_per_item=0.017871103 communication_ms=0.140697000 local_wall_ms=5.578056000 dcf_eval_ms=5.563932000 dcf_correction_ms=0.010766000 dcf_local_ms=5.574698000
+CUT_BATCH phase=scs layer=14 width=320 backend=SCS online_ms=0.023449000 sent_bytes=20480 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=320 ms_per_item=0.000073278 communication_ms=0.006887000 local_wall_ms=0.016562000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=15 width=128 backend=DCF online_ms=2.387339000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=256 items=128 ms_per_item=0.018651086 communication_ms=0.150659000 local_wall_ms=2.236680000 dcf_eval_ms=2.230643000 dcf_correction_ms=0.003985000 dcf_local_ms=2.234628000
+CUT_BATCH phase=scs layer=15 width=128 backend=SCS online_ms=0.011235000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=128 ms_per_item=0.000087773 communication_ms=0.006253000 local_wall_ms=0.004982000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=16 width=64 backend=DCF online_ms=1.339277000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=128 items=64 ms_per_item=0.020926203 communication_ms=0.189189000 local_wall_ms=1.150088000 dcf_eval_ms=1.144494000 dcf_correction_ms=0.003516000 dcf_local_ms=1.148010000
+CUT_BATCH phase=scs layer=16 width=64 backend=SCS online_ms=0.010112000 sent_bytes=4096 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=64 ms_per_item=0.000158000 communication_ms=0.006149000 local_wall_ms=0.003963000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=17 width=128 backend=DCF online_ms=2.428301000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=256 items=128 ms_per_item=0.018971102 communication_ms=0.133336000 local_wall_ms=2.294965000 dcf_eval_ms=2.289378000 dcf_correction_ms=0.003829000 dcf_local_ms=2.293207000
+CUT_BATCH phase=scs layer=17 width=128 backend=SCS online_ms=0.007333000 sent_bytes=8192 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=128 ms_per_item=0.000057289 communication_ms=0.003547000 local_wall_ms=0.003786000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=18 width=160 backend=DCF online_ms=3.055509000 sent_bytes=1280 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=320 items=160 ms_per_item=0.019096931 communication_ms=0.153025000 local_wall_ms=2.902484000 dcf_eval_ms=2.894781000 dcf_correction_ms=0.005592000 dcf_local_ms=2.900373000
+CUT_BATCH phase=scs layer=18 width=160 backend=SCS online_ms=0.012965000 sent_bytes=10240 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=160 ms_per_item=0.000081031 communication_ms=0.006748000 local_wall_ms=0.006217000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=19 width=64 backend=DCF online_ms=1.281266000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=128 items=64 ms_per_item=0.020019781 communication_ms=0.133902000 local_wall_ms=1.147364000 dcf_eval_ms=1.144080000 dcf_correction_ms=0.002216000 dcf_local_ms=1.146296000
+CUT_BATCH phase=scs layer=19 width=64 backend=SCS online_ms=0.006705000 sent_bytes=4096 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=64 ms_per_item=0.000104766 communication_ms=0.003970000 local_wall_ms=0.002735000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=20 width=32 backend=DCF online_ms=0.701682000 sent_bytes=256 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=64 items=32 ms_per_item=0.021927563 communication_ms=0.132014000 local_wall_ms=0.569668000 dcf_eval_ms=0.567498000 dcf_correction_ms=0.001401000 dcf_local_ms=0.568899000
+CUT_BATCH phase=scs layer=20 width=32 backend=SCS online_ms=0.005327000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=32 ms_per_item=0.000166469 communication_ms=0.003524000 local_wall_ms=0.001803000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=21 width=64 backend=DCF online_ms=1.270106000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=128 items=64 ms_per_item=0.019845406 communication_ms=0.131039000 local_wall_ms=1.139067000 dcf_eval_ms=1.134199000 dcf_correction_ms=0.003721000 dcf_local_ms=1.137920000
+CUT_BATCH phase=scs layer=21 width=64 backend=SCS online_ms=0.016719000 sent_bytes=4096 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=64 ms_per_item=0.000261234 communication_ms=0.012434000 local_wall_ms=0.004285000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=22 width=80 backend=DCF online_ms=1.555766000 sent_bytes=640 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=160 items=80 ms_per_item=0.019447075 communication_ms=0.136149000 local_wall_ms=1.419617000 dcf_eval_ms=1.413527000 dcf_correction_ms=0.004457000 dcf_local_ms=1.417984000
+CUT_BATCH phase=scs layer=22 width=80 backend=SCS online_ms=0.007524000 sent_bytes=5120 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=80 ms_per_item=0.000094050 communication_ms=0.003991000 local_wall_ms=0.003533000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=23 width=32 backend=DCF online_ms=0.702160000 sent_bytes=256 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=64 items=32 ms_per_item=0.021942500 communication_ms=0.136386000 local_wall_ms=0.565774000 dcf_eval_ms=0.563707000 dcf_correction_ms=0.001448000 dcf_local_ms=0.565155000
+CUT_BATCH phase=scs layer=23 width=32 backend=SCS online_ms=0.005325000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=32 ms_per_item=0.000166406 communication_ms=0.003600000 local_wall_ms=0.001725000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=24 width=16 backend=DCF online_ms=0.426251000 sent_bytes=128 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=32 items=16 ms_per_item=0.026640687 communication_ms=0.131425000 local_wall_ms=0.294826000 dcf_eval_ms=0.292897000 dcf_correction_ms=0.000954000 dcf_local_ms=0.293851000
+CUT_BATCH phase=scs layer=24 width=16 backend=SCS online_ms=0.004723000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=16 ms_per_item=0.000295187 communication_ms=0.003418000 local_wall_ms=0.001305000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=25 width=32 backend=DCF online_ms=0.745872000 sent_bytes=256 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=64 items=32 ms_per_item=0.023308500 communication_ms=0.130331000 local_wall_ms=0.615541000 dcf_eval_ms=0.612512000 dcf_correction_ms=0.002137000 dcf_local_ms=0.614649000
+CUT_BATCH phase=scs layer=25 width=32 backend=SCS online_ms=0.009879000 sent_bytes=2048 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=32 ms_per_item=0.000308719 communication_ms=0.007546000 local_wall_ms=0.002333000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=26 width=40 backend=DCF online_ms=0.909973000 sent_bytes=320 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=80 items=40 ms_per_item=0.022749325 communication_ms=0.204003000 local_wall_ms=0.705970000 dcf_eval_ms=0.702888000 dcf_correction_ms=0.001798000 dcf_local_ms=0.704686000
+CUT_BATCH phase=scs layer=26 width=40 backend=SCS online_ms=0.009722000 sent_bytes=2560 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=40 ms_per_item=0.000243050 communication_ms=0.005822000 local_wall_ms=0.003900000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=27 width=16 backend=DCF online_ms=0.416295000 sent_bytes=128 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=32 items=16 ms_per_item=0.026018438 communication_ms=0.136193000 local_wall_ms=0.280102000 dcf_eval_ms=0.278557000 dcf_correction_ms=0.000993000 dcf_local_ms=0.279550000
+CUT_BATCH phase=scs layer=27 width=16 backend=SCS online_ms=0.005768000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=16 ms_per_item=0.000360500 communication_ms=0.004280000 local_wall_ms=0.001488000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=28 width=8 backend=DCF online_ms=0.279853000 sent_bytes=64 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=16 items=8 ms_per_item=0.034981625 communication_ms=0.129282000 local_wall_ms=0.150571000 dcf_eval_ms=0.149146000 dcf_correction_ms=0.000715000 dcf_local_ms=0.149861000
+CUT_BATCH phase=scs layer=28 width=8 backend=SCS online_ms=0.004352000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=8 ms_per_item=0.000544000 communication_ms=0.003425000 local_wall_ms=0.000927000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=29 width=16 backend=DCF online_ms=0.411837000 sent_bytes=128 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=32 items=16 ms_per_item=0.025739813 communication_ms=0.131936000 local_wall_ms=0.279901000 dcf_eval_ms=0.278180000 dcf_correction_ms=0.000896000 dcf_local_ms=0.279076000
+CUT_BATCH phase=scs layer=29 width=16 backend=SCS online_ms=0.005689000 sent_bytes=1024 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=16 ms_per_item=0.000355562 communication_ms=0.004497000 local_wall_ms=0.001192000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=30 width=20 backend=DCF online_ms=0.481281000 sent_bytes=160 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=40 items=20 ms_per_item=0.024064050 communication_ms=0.127800000 local_wall_ms=0.353481000 dcf_eval_ms=0.351698000 dcf_correction_ms=0.001034000 dcf_local_ms=0.352732000
+CUT_BATCH phase=scs layer=30 width=20 backend=SCS online_ms=0.031223000 sent_bytes=1280 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=20 ms_per_item=0.001561150 communication_ms=0.029869000 local_wall_ms=0.001354000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=31 width=8 backend=DCF online_ms=0.260454000 sent_bytes=64 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=16 items=8 ms_per_item=0.032556750 communication_ms=0.104711000 local_wall_ms=0.155743000 dcf_eval_ms=0.154405000 dcf_correction_ms=0.000761000 dcf_local_ms=0.155166000
+CUT_BATCH phase=scs layer=31 width=8 backend=SCS online_ms=0.036626000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=8 ms_per_item=0.004578250 communication_ms=0.035672000 local_wall_ms=0.000954000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=32 width=4 backend=DCF online_ms=0.172274000 sent_bytes=32 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=8 items=4 ms_per_item=0.043068500 communication_ms=0.097153000 local_wall_ms=0.075121000 dcf_eval_ms=0.074146000 dcf_correction_ms=0.000481000 dcf_local_ms=0.074627000
+CUT_BATCH phase=scs layer=32 width=4 backend=SCS online_ms=0.065021000 sent_bytes=256 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=4 ms_per_item=0.016255250 communication_ms=0.063890000 local_wall_ms=0.001131000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=block_compare layer=33 width=8 backend=DCF online_ms=0.210508000 sent_bytes=64 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=16 items=8 ms_per_item=0.026313500 communication_ms=0.067362000 local_wall_ms=0.143146000 dcf_eval_ms=0.142004000 dcf_correction_ms=0.000568000 dcf_local_ms=0.142572000
+CUT_BATCH phase=scs layer=33 width=8 backend=SCS online_ms=0.074739000 sent_bytes=512 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=0 items=8 ms_per_item=0.009342375 communication_ms=0.073827000 local_wall_ms=0.000912000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=matrix_compare layer=0 width=90 backend=PCR online_ms=0.586812000 sent_bytes=6300 theoretical_rounds=8 exchange_rounds=8 transport_actions=16 dcf_evaluate_calls=0 items=90 ms_per_item=0.006520133 communication_ms=0.548642000 local_wall_ms=0.038170000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_BATCH phase=rank_mask layer=1 width=20 backend=DCF online_ms=0.417290000 sent_bytes=160 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=40 items=20 ms_per_item=0.020864500 communication_ms=0.068875000 local_wall_ms=0.348415000 dcf_eval_ms=0.346567000 dcf_correction_ms=0.001134000 dcf_local_ms=0.347701000
+CUT_PHASE phase=block_compare executed=1 online_ms=257.182674000 sent_bytes=114368 theoretical_rounds=34 exchange_rounds=34 transport_actions=68 dcf_evaluate_calls=28592 items=14296 ms_per_item=0.017989834 communication_ms=3.874783000 local_wall_ms=253.307891000 dcf_eval_ms=252.713936000 dcf_correction_ms=0.460832000 dcf_local_ms=253.174768000
+CUT_PHASE phase=block_cong executed=1 online_ms=263.645291000 sent_bytes=1029312 theoretical_rounds=68 exchange_rounds=68 transport_actions=136 dcf_evaluate_calls=28592 items=28592 ms_per_item=0.009220946 communication_ms=9.346141000 local_wall_ms=254.299150000 dcf_eval_ms=252.713936000 dcf_correction_ms=0.460832000 dcf_local_ms=253.174768000
+CUT_PHASE phase=block_cong_other executed=1 online_ms=0.106088000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.106088000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=candidate_collect executed=1 online_ms=0.000411000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.000411000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=matrix_compare executed=1 online_ms=0.586812000 sent_bytes=6300 theoretical_rounds=8 exchange_rounds=8 transport_actions=16 dcf_evaluate_calls=0 items=90 ms_per_item=0.006520133 communication_ms=0.548642000 local_wall_ms=0.038170000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=rank_local executed=1 online_ms=0.000289000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.000289000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=rank_mask executed=1 online_ms=0.417290000 sent_bytes=160 theoretical_rounds=1 exchange_rounds=1 transport_actions=2 dcf_evaluate_calls=40 items=20 ms_per_item=0.020864500 communication_ms=0.068875000 local_wall_ms=0.348415000 dcf_eval_ms=0.346567000 dcf_correction_ms=0.001134000 dcf_local_ms=0.347701000
+CUT_PHASE phase=rank_mask_prepare executed=1 online_ms=0.000078000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.000078000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=scs executed=1 online_ms=6.356529000 sent_bytes=914944 theoretical_rounds=34 exchange_rounds=34 transport_actions=68 dcf_evaluate_calls=0 items=14296 ms_per_item=0.000444637 communication_ms=5.471358000 local_wall_ms=0.885171000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=terminal executed=1 online_ms=1.010397000 sent_bytes=6460 theoretical_rounds=9 exchange_rounds=9 transport_actions=18 dcf_evaluate_calls=40 items=110 ms_per_item=0.009185427 communication_ms=0.617517000 local_wall_ms=0.392880000 dcf_eval_ms=0.346567000 dcf_correction_ms=0.001134000 dcf_local_ms=0.347701000
+CUT_PHASE phase=terminal_other executed=1 online_ms=0.005517000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.005517000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=topk_other executed=1 online_ms=0.000768000 sent_bytes=0 theoretical_rounds=0 exchange_rounds=0 transport_actions=0 dcf_evaluate_calls=0 items=0 ms_per_item=0.000000000 communication_ms=0.000000000 local_wall_ms=0.000768000 dcf_eval_ms=0.000000000 dcf_correction_ms=0.000000000 dcf_local_ms=0.000000000
+CUT_PHASE phase=topk executed=1 online_ms=264.656456000 sent_bytes=1035772 theoretical_rounds=77 exchange_rounds=77 transport_actions=154 dcf_evaluate_calls=28632 items=4096 ms_per_item=0.064613393 communication_ms=9.963658000 local_wall_ms=254.692798000 dcf_eval_ms=253.060503000 dcf_correction_ms=0.461966000 dcf_local_ms=253.522469000
+topk_online_ms=264.656456000
+accounting_check=PASS
+correctness=PASS
+
+process_exit=0
+test_status=COMPLETED
+finished_utc=2026-12-29T09:49:20Z
+network_after_begin
+qdisc htb 1: root refcnt 2 r2q 10000 default 0x30 direct_packets_stat 0 direct_qlen 1000
+ Sent 4207278 bytes 910 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 10: parent 1:10 limit 1000 delay 49us rate 10Gbit
+ Sent 2106384 bytes 495 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+qdisc netem 20: parent 1:20 limit 1000 delay 49us rate 10Gbit
+ Sent 2100894 bytes 415 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+class htb 1:1 root rate 20Gbit ceil 20Gbit burst 1045000b cburst 1045000b 
+ Sent 4207278 bytes 910 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 6545 ctokens: 6545
+
+class htb 1:10 parent 1:1 leaf 10: prio 0 rate 10Gbit ceil 10Gbit burst 1046250b cburst 1046250b 
+ Sent 2106384 bytes 495 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 495 borrowed: 0 giants: 0
+ tokens: 13092 ctokens: 13092
+
+class htb 1:20 parent 1:1 leaf 20: prio 0 rate 10Gbit ceil 10Gbit burst 1046250b cburst 1046250b 
+ Sent 2100894 bytes 415 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 413 borrowed: 0 giants: 0
+ tokens: 13092 ctokens: 13092
+
+class htb 1:30 root prio 0 rate 20Gbit ceil 20Gbit burst 1045000b cburst 1045000b 
+ Sent 0 bytes 0 pkt (dropped 0, overlimits 0 requeues 0) 
+ backlog 0b 0p requeues 0
+ lended: 0 borrowed: 0 giants: 0
+ tokens: 6546 ctokens: 6546
+
+network_after_end

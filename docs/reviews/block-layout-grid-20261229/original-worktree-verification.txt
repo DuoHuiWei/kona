@@ -1,0 +1,8 @@
+Original branch: codex/research-snapshot-20261106
+Original HEAD: 4fa82311e57c3d386dbf9ddbc97741c1dcbec9f7
+PASS: porcelain status including individual untracked paths, binary staged and unstaged diffs, submodule status and index entries match.
+02952ddbcc21517f708de603fecab9f4311065e2e09bb140f6a7ebe30b5a444b  kona-measurement-original-status
+e385211da94dc2ebcf80f365ad0ff6e0efcd8d3b4bf58af7753096df07c667ed  kona-measurement-original-diff
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  kona-measurement-original-index-diff
+1cf46635ab71129d4b2988ddbba795c25b71039e040668e84b6b55b75b2f5ef5  kona-measurement-original-submodules
+fd8b449db6c40231ab8b77ab51f3c54a38077d7c4deadaafcec56df03d9ed27c  kona-measurement-original-index

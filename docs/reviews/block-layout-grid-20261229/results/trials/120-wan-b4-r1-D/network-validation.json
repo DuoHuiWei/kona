@@ -1,0 +1,18 @@
+[
+  {
+    "job": "t001-layout-01",
+    "boundary": "before",
+    "profile": "wan",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "40mbit"
+  },
+  {
+    "job": "t001-layout-01",
+    "boundary": "after",
+    "profile": "wan",
+    "pacing": "serialized",
+    "version": "20261108-serialized-v4",
+    "netem_rate": "40mbit"
+  }
+]

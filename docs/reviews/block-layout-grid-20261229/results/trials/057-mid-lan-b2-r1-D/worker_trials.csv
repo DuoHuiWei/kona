@@ -1,0 +1,5 @@
+case,layout,trial,party,worker,cpu,core,siblings,core_type,tasks,items,cpu_ms
+layout-01,"2048,2048",1,0,0,0,0,0-1,UNKNOWN,76,14316,147.705336000
+layout-01,"2048,2048",1,0,1,4,2,4-5,UNKNOWN,76,14316,140.198403000
+layout-01,"2048,2048",1,1,0,2,1,2-3,UNKNOWN,76,14316,143.554727000
+layout-01,"2048,2048",1,1,1,6,3,6-7,UNKNOWN,76,14316,139.027257000

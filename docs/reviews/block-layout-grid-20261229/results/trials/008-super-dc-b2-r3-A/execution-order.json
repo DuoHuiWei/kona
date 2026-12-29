@@ -1,0 +1,9 @@
+[
+  {
+    "trial": 1,
+    "option": "--block-sizes",
+    "value": "2048,2048",
+    "layout": "2048,2048",
+    "case": "layout-01"
+  }
+]
