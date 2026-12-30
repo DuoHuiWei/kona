@@ -41,7 +41,7 @@ def need(ok, message):
 
 
 def settings(smoke):
-    return (1, 2, 2) if smoke else (5, 20, 100)
+    return (1, 2, 12) if smoke else (5, 20, 100)
 
 
 def store(path, value):
@@ -78,10 +78,18 @@ def inside(args):
         os.sched_setaffinity(0, {supervisor})
     store(Path("topology.json"), dict(workers=topology, supervisor_cpu=supervisor,
                                      host_physical_mapping="UNKNOWN", core_exclusivity="NOT_VERIFIED"))
+    if args.serial_control:
+        for party in (0, 1):
+            drive(args, allowed, (party,), f"gate-events-P{party}.csv")
+    else:
+        drive(args, allowed, (0, 1), "gate-events.csv")
+
+
+def drive(args, allowed, parties, event_path):
     warmups, trials, target = settings(args.smoke)
     sends, receives, children = [], [], []
     try:
-        for p in (0, 1):
+        for p in parties:
             go, send = os.pipe()
             receive, report = os.pipe()
             params = [os.getpid(), go, report, p, args.cores[0], warmups, trials, target, *args.widths]
@@ -93,15 +101,15 @@ def inside(args):
             os.close(report)
             sends.append(send)
             receives.append(receive)
-        with Path("gate-events.csv").open("x", newline="") as stream:
+        with Path(event_path).open("x", newline="") as stream:
             writer = csv.writer(stream)
-            writer.writerow(("index","release_ns","p0_elapsed_ns","p1_elapsed_ns","common_shorter_ns"))
+            writer.writerow(("index","release_ns",*(f"p{p}_elapsed_ns" for p in parties),"common_shorter_ns"))
             count = 0
             while True:
                 signals = [read_signal(fd) for fd in receives]
-                if signals == [None,None]:
+                if signals == [None] * len(parties):
                     break
-                need(signals == [-1,-1], f"unmatched sample readiness: {signals}")
+                need(signals == [-1] * len(parties), f"unmatched sample readiness: {signals}")
                 release = time.monotonic_ns() + 2_000_000
                 for fd in sends:
                     os.write(fd, WORDS.pack(release))
@@ -115,7 +123,7 @@ def inside(args):
                 if count % 200 == 0:
                     stream.flush()
                     print(f"controller cores={args.cores[0]} synchronized windows={count}", flush=True)
-        need([proc.wait(timeout=10) for proc in children] == [0,0], "measurement worker failed")
+        need([proc.wait(timeout=10) for proc in children] == [0] * len(parties), "measurement worker failed")
     finally:
         for proc in children:
             if proc.poll() is None:
@@ -139,11 +147,11 @@ def key(r):
     return tuple(r[k] for k in ("operation","mode","width","trial"))
 
 
-def check_batch(d, cores, widths, smoke, sequential):
+def check_batch(d, cores, widths, smoke, sequential, serial=False):
     _, trials, target = settings(smoke)
     logs = [(d/f"P{p}.raw.log").read_text() for p in (0,1)]
     shots, windows, slices = [], [], []
-    events = {row["release_ns"]: row for row in read_csv(d/"gate-events.csv")}
+
     old = {}
     if sequential:
         for row in read_csv(sequential/"raw.csv"):
@@ -151,6 +159,8 @@ def check_batch(d, cores, widths, smoke, sequential):
                 group = (row["party"],row["operation"],row["width"])
                 need(old.setdefault(group,row["checksum"]) == row["checksum"], "unstable legacy batch checksum")
     for party,text in enumerate(logs):
+        events = {row["release_ns"]: row for row in read_csv(
+            d/(f"gate-events-P{party}.csv" if serial else "gate-events.csv"))}
         rows,aes = legacy.read_rows(text,party,widths,trials,target)
         need(aes == 1,"native AES build expected for comparison with the frozen run")
         associated = {key(w):w for w in records(text,"WINDOW",WINDOW)}
@@ -188,21 +198,23 @@ def check_batch(d, cores, widths, smoke, sequential):
                               executor_dispatch_ns=timing["executor_dispatch_ns"],
                               executor_wait_ns=timing["executor_wait_ns"]))
     paired = []
-    for a,b,wa,wb in zip(shots[:len(shots)//2],shots[len(shots)//2:],windows[:len(windows)//2],
-                         windows[len(windows)//2:],strict=True):
-        need(key(a)==key(b) and a["checksum"]==b["checksum"] and a["repeats"]==b["repeats"]
-             and wa["release_ns"]==wb["release_ns"],
-             "synchronized parties produced different operations or outputs")
-        start0,end0,start1,end1 = (int(w[k]) for w,k in ((wa,"start_ns"),(wa,"stop_ns"),
-                                                        (wb,"start_ns"),(wb,"stop_ns")))
-        overlap = min(end0,end1)-max(start0,start1)
-        need(overlap > 0, "paired intervals did not overlap")
-        paired.append(dict(cores=cores,**{k:a[k] for k in ("operation","mode","width","trial","repeats")},
-                           start_skew_ns=abs(start0-start1), overlap_ns=overlap,
-                           overlap_of_shorter=overlap/min(end0-start0,end1-start1),
-                           overlap_of_longer=overlap/max(end0-start0,end1-start1),
-                           p1_over_p0_cost=float(b["ns_per_op"])/float(a["ns_per_op"])))
-    for filename,rows in (("raw.csv",shots),("windows.csv",windows),("slices.csv",slices),("paired.csv",paired)):
+    if not serial:
+        for a,b,wa,wb in zip(shots[:len(shots)//2],shots[len(shots)//2:],windows[:len(windows)//2],
+                             windows[len(windows)//2:],strict=True):
+            need(key(a)==key(b) and a["checksum"]==b["checksum"] and a["repeats"]==b["repeats"]
+                 and wa["release_ns"]==wb["release_ns"],
+                 "synchronized parties produced different operations or outputs")
+            start0,end0,start1,end1 = (int(w[k]) for w,k in ((wa,"start_ns"),(wa,"stop_ns"),
+                                                            (wb,"start_ns"),(wb,"stop_ns")))
+            overlap = min(end0,end1)-max(start0,start1)
+            need(overlap > 0, "paired intervals did not overlap")
+            paired.append(dict(cores=cores,**{k:a[k] for k in ("operation","mode","width","trial","repeats")},
+                               start_skew_ns=abs(start0-start1), overlap_ns=overlap,
+                               overlap_of_shorter=overlap/min(end0-start0,end1-start1),
+                               overlap_of_longer=overlap/max(end0-start0,end1-start1),
+                               p1_over_p0_cost=float(b["ns_per_op"])/float(a["ns_per_op"])))
+        legacy.save_csv(d/"paired.csv",paired)
+    for filename,rows in (("raw.csv",shots),("windows.csv",windows),("slices.csv",slices)):
         legacy.save_csv(d/filename,rows)
     legacy.save_csv(d/"summary.csv",list(legacy.summarize(shots,smoke)))
     return len(shots)
@@ -230,7 +242,7 @@ def outer(args):
         store(out/"manifest.json",dict(git_commit=legacy.output("git","rev-parse","HEAD").strip(),
             source_sha256=hashes,binary_sha256=remote[TARGET],compile_command=compiler,
             compiler=legacy.docker("g++ --version").splitlines()[0],
-            widths=args.widths,cores=args.cores,warmups=warmups,trials=trials,floor_ms=target,smoke=args.smoke))
+            widths=args.widths,cores=args.cores,warmups=warmups,trials=trials,floor_ms=target,smoke=args.smoke,serial_control=args.serial_control))
         (out/"environment-before.txt").write_text(legacy.docker("lscpu; lscpu -e=CPU,CORE,SOCKET,ONLINE; "
             "grep -m1 '^flags' /proc/cpuinfo; grep -E '^(processor|cpu MHz)' /proc/cpuinfo; tc qdisc show dev lo"))
         results = []
@@ -240,8 +252,10 @@ def outer(args):
             runtime = legacy.docker("mktemp -d /tmp/kona-primitive-local.XXXXXX").strip()
             command = ["docker","exec","-w",runtime,"kona-dev","python3",
                        f"{REMOTE}/Scripts/run-primitive-thread-cost-bench.py","--inside","--cores",str(cores),
-                       "--widths",*map(str,args.widths),*(["--smoke"] if args.smoke else [])]
-            print(f"Concurrent local processes: cores per party={cores}",flush=True)
+                       "--widths",*map(str,args.widths),*(["--smoke"] if args.smoke else []),
+                       *(["--serial-control"] if args.serial_control else [])]
+            print(f"{'Matched serial control' if args.serial_control else 'Concurrent local processes'}: "
+                  f"cores per party={cores}",flush=True)
             with (sub/"controller.log").open("x") as log:
                 try:
                     run = sp.Popen(command,stdout=sp.PIPE,stderr=sp.STDOUT,text=True)
@@ -252,7 +266,7 @@ def outer(args):
                 finally:
                     sp.run(["docker","cp",f"kona-dev:{runtime}/.",str(sub)],check=True)
             need(status==0,f"local controller failed for {cores}; see preserved logs")
-            count = check_batch(sub,cores,args.widths,args.smoke,args.sequential)
+            count = check_batch(sub,cores,args.widths,args.smoke,args.sequential,args.serial_control)
             results.append(dict(cores=cores,rows=count,status="PASS"))
             store(out/"status.json",results)
             need(remote_hashes()==remote and
@@ -269,11 +283,14 @@ def main():
     parser.add_argument("--cores",nargs="+",choices=(1,2,4),type=int,default=[1,2,4])
     parser.add_argument("--widths",nargs="+",type=int)
     parser.add_argument("--smoke",action="store_true")
+    parser.add_argument("--serial-control",action="store_true",
+                        help="run the new kernel serially per party at width 8192 with a single core")
     parser.add_argument("--inside",action="store_true",help=argparse.SUPPRESS)
     args = parser.parse_args()
-    args.widths = args.widths or ([128,8192] if args.smoke else STD_WIDTHS)
+    args.widths = args.widths or ([8192] if args.serial_control else [128,8192] if args.smoke else STD_WIDTHS)
     if (len(set(args.widths))!=len(args.widths) or any(not 1<=w<=1000000 for w in args.widths)
             or len(set(args.cores))!=len(args.cores) or (args.inside and len(args.cores)!=1)
+            or (args.serial_control and (args.cores != [1] or args.widths != [8192]))
             or (not args.inside and args.output is None)):
         parser.error("invalid widths, CPU budgets, or output path")
     if args.inside:
