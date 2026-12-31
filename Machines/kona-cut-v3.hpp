@@ -157,6 +157,7 @@ struct BlockExecution
     const IsolatedLevels* isolated = nullptr;
     KonaLocal::Executor* executor = nullptr;
     bool parallel_terminal = false;
+    const Policy* front_policy = nullptr;
 };
 
 struct DirectBlockMeasure
@@ -178,7 +179,7 @@ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
         RealTwoPartyPlayer* player, Phase phase, Batch batch, Local local,
         BlockExecution execution = {}, MeasureBlock measure_block = {}, CheckLayer check_layer = {})
 {
-    if ((execution.isolated || execution.executor) && !execution.dcf_only)
+    if ((execution.isolated || (execution.executor && !execution.front_policy)) && !execution.dcf_only)
         throw std::invalid_argument("isolated and parallel block execution require DCF");
     size_t depth = 0;
     auto observe_block = [&](const char*, size_t layer, size_t, auto operation) {
@@ -189,11 +190,16 @@ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
             auto&, auto*) {
         const size_t width = indices.size() / 2;
         vector<Z2<64>> bits(indices.size());
-        const auto backend = execution.dcf_only ? Backend::DCF : policy.choose(width, profile);
+        const auto& front = execution.front_policy ? *execution.front_policy : policy;
+        const auto backend = execution.dcf_only ? Backend::DCF : front.choose(width, profile);
         batch("block_compare", depth, width, backend, [&] {
             if (execution.dcf_only)
                 dcf.compare_in_vec(shares, indices, bits, true,
                         KonaBenchConfig::dcf_chunk(), execution.executor);
+            else if (execution.front_policy)
+                KonaReducedDepthHybrid::compare_pairs<64>(
+                        shares, indices, bits, true, profile, front, dcf, player,
+                        backend, execution.executor);
             else
                 KonaReducedDepthHybrid::compare_pairs<64>(
                         shares, indices, bits, true, profile, policy, dcf, player);

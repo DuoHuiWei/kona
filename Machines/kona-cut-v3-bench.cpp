@@ -118,7 +118,7 @@ int run(int argc, char** argv)
     const std::set<string> keys = {"--n", "--k", "--blocks", "--block-sizes",
             "--profile", "--chunking", "-p", "-pn", "-h",
             "--block-execution", "--block-backend", "--cores-per-party", "--p0-cpus",
-            "--p1-cpus", "--fixture", "--measurement", "--warmup", "--terminal-dcf"};
+            "--p1-cpus", "--fixture", "--measurement", "--warmup", "--terminal-dcf", "--study-front-cutoff", "--study-terminal-cutoff"};
     std::map<string, string> args;
     bool describe = false;
     for (int i = 1; i < argc; ++i)
@@ -190,7 +190,25 @@ int run(int argc, char** argv)
     if (mode == "parallel" && (cores > 1 || args.count("--p0-cpus")))
         validate_cpu_groups(cpu_groups, cores);
 
-    const Policy policy;
+    Policy policy, front_policy;
+    const bool has_study_cutoff = args.count("--study-front-cutoff") || args.count("--study-terminal-cutoff");
+    const bool dynamic_front = args.count("--study-front-cutoff") && args.at("--study-front-cutoff") != "fixed";
+    if (has_study_cutoff && (!study || mode=="isolated" || !args.count("--study-front-cutoff") ||
+            !args.count("--study-terminal-cutoff")))
+        throw std::invalid_argument("study cutoffs require fused or parallel block execution");
+    auto parse_study_cutoff = [&](const string& flag) {
+        const auto& value = args.at(flag);
+        return value == "0" ? std::numeric_limits<size_t>::max() : size_t(positive(value));
+    };
+    if (has_study_cutoff)
+    {
+        policy.threshold_override = parse_study_cutoff("--study-terminal-cutoff");
+        if (dynamic_front)
+        {
+            front_policy.threshold_override = parse_study_cutoff("--study-front-cutoff");
+            std::cout << "study_front_threshold=" << front_policy.threshold_override << '\n';
+        }
+    }
     const size_t threshold = policy.threshold_for(profile);
     KonaBenchAffinity::bind_fixed_cpu(describe ? 0 : party);
     KonaBenchConfig::ScopedChunking chunks(chunking == "on");
@@ -227,7 +245,7 @@ int run(int argc, char** argv)
     if (describe)
         return 0;
     if (study)
-        std::cout << "block_execution=" << mode << "\nblock_backend=DCF\nfixture=" << fixture_kind
+        std::cout << "block_execution=" << mode << "\nblock_backend=" << (dynamic_front ? "DYNAMIC" : "DCF") << "\nfixture=" << fixture_kind
                   << "\nmeasurement=" << measurement << "\nwarmup_runs=" << warmup_arg
                   << "\ncores_per_party=" << cores << "\nmaterial_mode=cached-l2"
                   << "\nparallel_scope=" << (mode == "parallel" ? "DCF-local-parallel" : "none") << '\n';
@@ -419,7 +437,8 @@ int run(int argc, char** argv)
         player.exchange_concurrent(ready,peer);
         const auto cpu_start = executor ? executor->cpu_snapshot() : vector<long long>{};
         auto online=measure([&] {
-            const BlockExecution execution{study, mode == "isolated" ? &isolated : nullptr, executor.get(), parallel_terminal};
+            const BlockExecution execution{study && !dynamic_front, mode == "isolated" ? &isolated : nullptr,
+                    executor.get(), parallel_terminal, dynamic_front ? &front_policy : nullptr};
             if (layer_checks)
                 output=KonaCutV3::execute(input,plan,profile,policy,dcf,&player,
                         record_parent,record_batch,record_local,execution,measure_block,check_layer);

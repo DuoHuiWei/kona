@@ -205,7 +205,8 @@ def parse(text, expected):
             width = int(row["width"])
             backend = ("SCS" if phase == "scs" else
                        "DCF" if ((phase == "block_compare" and meta.get("block_backend") == "DCF")
-                                 or width <= int(meta["threshold"])) else "PCR")
+                                 or width <= int(meta.get("study_front_threshold", meta["threshold"])
+                                               if phase=="block_compare" else meta["threshold"])) else "PCR")
             if row["backend"] != backend or row["items"] != width:
                 raise RuntimeError(f"unexpected backend or width in {phase}")
     return meta, phases, batches
