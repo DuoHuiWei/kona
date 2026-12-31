@@ -106,7 +106,8 @@ inline Plan prepare(int n, int k, const vector<int>& layout)
 template<class Batch, class Local>
 Output<64> execute_candidates(vector<SharePair<64>> candidates, const Plan& plan,
         const string& profile, const Policy& policy, KonaDcfCompare::Compare64<64>& dcf,
-        RealTwoPartyPlayer* player, Batch batch, Local local)
+        RealTwoPartyPlayer* player, Batch batch, Local local,
+        KonaLocal::Executor* executor = nullptr)
 {
     const char* name = nullptr;
     size_t width = 0, index = 0;
@@ -123,7 +124,7 @@ Output<64> execute_candidates(vector<SharePair<64>> candidates, const Plan& plan
         return backend;
     };
     return execute_terminal<64>(std::move(candidates), plan.terminal,
-            plan.blocks.plan.k, profile, policy, dcf, player, observe_terminal, compare, local);
+            plan.blocks.plan.k, profile, policy, dcf, player, observe_terminal, compare, local, executor);
 }
 
 // The caller owns outer timers. These hooks wrap the same protocol calls for
@@ -155,6 +156,7 @@ struct BlockExecution
     bool dcf_only = false;
     const IsolatedLevels* isolated = nullptr;
     KonaLocal::Executor* executor = nullptr;
+    bool parallel_terminal = false;
 };
 
 struct DirectBlockMeasure
@@ -225,7 +227,7 @@ Output<64> execute(vector<SharePair<64>>& work, const Plan& plan,
                     plan.blocks.block_offsets);
         });
         output = execute_candidates(std::move(candidates), plan, profile, policy,
-                dcf, player, batch, local);
+                dcf, player, batch, local, execution.parallel_terminal ? execution.executor : nullptr);
     });
     return output;
 }

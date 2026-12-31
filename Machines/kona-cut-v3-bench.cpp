@@ -118,7 +118,7 @@ int run(int argc, char** argv)
     const std::set<string> keys = {"--n", "--k", "--blocks", "--block-sizes",
             "--profile", "--chunking", "-p", "-pn", "-h",
             "--block-execution", "--block-backend", "--cores-per-party", "--p0-cpus",
-            "--p1-cpus", "--fixture", "--measurement", "--warmup"};
+            "--p1-cpus", "--fixture", "--measurement", "--warmup", "--terminal-dcf"};
     std::map<string, string> args;
     bool describe = false;
     for (int i = 1; i < argc; ++i)
@@ -159,6 +159,11 @@ int run(int argc, char** argv)
         throw std::invalid_argument("expected validation/performance and 0/1 warmup");
     const bool performance = measurement == "performance";
     const bool warmup_enabled = warmup_arg == "1";
+    const bool parallel_terminal = args.count("--terminal-dcf");
+    if (parallel_terminal && (mode != "parallel" || args.at("--terminal-dcf") != "parallel"))
+        throw std::invalid_argument("--terminal-dcf parallel requires parallel block execution");
+    if (parallel_terminal)
+        std::cout << "terminal_dcf_execution=parallel\n";
     const string fixture_kind = args.count("--fixture") ? args.at("--fixture") : "unique";
     const int cores = args.count("--cores-per-party") ? positive(args.at("--cores-per-party")) : 1;
     if (study)
@@ -347,7 +352,14 @@ int run(int argc, char** argv)
         std::optional<vector<LayerCheck>> layer_checks;
         bool accounting;
     };
+    struct TerminalWorker
+    {
+        const char* phase = nullptr;
+        std::array<size_t,4> items{};
+    };
+    std::array<TerminalWorker,2> terminal_workers;
     auto run_window = [&](vector<Pair>& input, bool capture_layers) {
+        terminal_workers = {};
         Output<64> output;
         std::optional<vector<LayerCheck>> layer_checks;
         if (capture_layers)
@@ -358,7 +370,25 @@ int run(int argc, char** argv)
         vector<Batch> batches;
         batches.reserve(2*plan.blocks.fused_block_levels.size()+2);
         auto record_batch=[&](const char* name,size_t layer,size_t width,Backend backend,auto operation) {
+            TerminalWorker* workers = nullptr;
+            if (parallel_terminal && backend == Backend::DCF)
+            {
+                const std::string_view phase(name);
+                if (phase == "matrix_compare")
+                    workers = &terminal_workers[0];
+                else if (phase == "rank_mask")
+                    workers = &terminal_workers[1];
+                if (workers)
+                {
+                    workers->phase = name;
+                    for (size_t i=0; i<executor->size(); ++i)
+                        workers->items[i] = executor->worker_stats()[i].items;
+                }
+            }
             auto metric=measure(operation);
+            if (workers)
+                for (size_t i=0; i<executor->size(); ++i)
+                    workers->items[i] = executor->worker_stats()[i].items - workers->items[i];
             metric.items=width;
             batches.push_back({name,backend==Backend::AUTO?"SCS":KonaReducedDepthHybrid::backend_name(backend),
                     layer,width,metric});
@@ -389,7 +419,7 @@ int run(int argc, char** argv)
         player.exchange_concurrent(ready,peer);
         const auto cpu_start = executor ? executor->cpu_snapshot() : vector<long long>{};
         auto online=measure([&] {
-            const BlockExecution execution{study, mode == "isolated" ? &isolated : nullptr, executor.get()};
+            const BlockExecution execution{study, mode == "isolated" ? &isolated : nullptr, executor.get(), parallel_terminal};
             if (layer_checks)
                 output=KonaCutV3::execute(input,plan,profile,policy,dcf,&player,
                         record_parent,record_batch,record_local,execution,measure_block,check_layer);
@@ -630,6 +660,12 @@ int run(int argc, char** argv)
         std::cout << "CUT_LOCAL stages=" << timing.stages << " wall_ms=" << timing.wall_ms
                   << " dispatch_ms=" << timing.dispatch_ms << " wait_ms=" << timing.wait_ms
                   << " cpu_scope=" << (performance ? "online_window" : "worker_ranges") << '\n';
+        for (const auto& stage : terminal_workers)
+            if (stage.phase)
+                for (size_t i=0; i<executor->size(); ++i)
+                    std::cout << "CUT_PCM_WORKER phase=" << stage.phase << " worker=" << i
+                              << " cpu=" << executor->worker_stats()[i].cpu
+                              << " items=" << stage.items[i] << '\n';
         for (size_t i = 0; i < executor->size(); ++i)
         {
             const auto& worker = executor->worker_stats()[i];

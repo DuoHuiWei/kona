@@ -132,7 +132,8 @@ inline Backend compare_pairs(
         const Policy& policy,
         KonaDcfCompare::Compare64<K>& dcf,
         RealTwoPartyPlayer* player,
-        Backend forced_backend = Backend::AUTO)
+        Backend forced_backend = Backend::AUTO,
+        KonaLocal::Executor* executor = nullptr)
 {
     if (compare_idx_vec.empty() || compare_idx_vec.size() % 2 != 0)
         throw std::invalid_argument(
@@ -146,7 +147,8 @@ inline Backend compare_pairs(
 
     if (backend == Backend::DCF)
         dcf.compare_in_vec(
-                shares, compare_idx_vec, compare_res, greater_than);
+                shares, compare_idx_vec, compare_res, greater_than,
+                KonaBenchConfig::dcf_chunk(), executor);
     else
         KonaPcrCompare::pcr_compare_in_vec_l2(
                 shares, compare_idx_vec, compare_res, greater_than, player);
@@ -163,7 +165,7 @@ inline Backend compare_values(
         const std::string& profile,
         const Policy& policy,
         KonaDcfCompare::Compare64<K>& dcf,
-        RealTwoPartyPlayer* player)
+        RealTwoPartyPlayer* player, KonaLocal::Executor* executor = nullptr)
 {
     if (compare_idx_vec.empty() || compare_idx_vec.size() % 2 != 0)
         throw std::invalid_argument(
@@ -176,7 +178,8 @@ inline Backend compare_values(
 
     if (backend == Backend::DCF)
         dcf.compare_in_vec(
-                values, compare_idx_vec, compare_res, greater_than);
+                values, compare_idx_vec, compare_res, greater_than,
+                KonaBenchConfig::dcf_chunk(), executor);
     else
         KonaPcrCompare::pcr_compare_in_vec_l2(
                 values, compare_idx_vec, compare_res, greater_than, player);

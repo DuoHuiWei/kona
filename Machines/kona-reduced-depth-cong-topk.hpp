@@ -557,7 +557,8 @@ inline KonaReducedDepthHybrid::Backend secure_matrix_rank_hybrid(
         const string& profile,
         const KonaReducedDepthHybrid::Policy& policy,
         KonaDcfCompare::Compare64<K>& dcf,
-        RealTwoPartyPlayer* player, MeasureCompare measure_compare = {}, MeasureLocal measure_local = {})
+        RealTwoPartyPlayer* player, MeasureCompare measure_compare = {}, MeasureLocal measure_local = {},
+        KonaLocal::Executor* executor = nullptr)
 {
     const int playerno = player->my_num();
     const int m = (int)candidates.size();
@@ -583,7 +584,7 @@ inline KonaReducedDepthHybrid::Backend secure_matrix_rank_hybrid(
     const auto backend = measure_compare([&] {
         return KonaReducedDepthHybrid::compare_pairs<K>(
                 candidates, matrix_idx, compare_res, true,
-                profile, policy, dcf, player, policy.matrix_backend_override);
+                profile, policy, dcf, player, policy.matrix_backend_override, executor);
     });
 
     measure_local("rank_local", [&] {
@@ -613,7 +614,8 @@ inline KonaReducedDepthHybrid::Backend topk_mask_from_rank_hybrid(
         const string& profile,
         const KonaReducedDepthHybrid::Policy& policy,
         KonaDcfCompare::Compare64<K>& dcf,
-        RealTwoPartyPlayer* player, MeasureCompare measure_compare = {}, MeasureLocal measure_local = {})
+        RealTwoPartyPlayer* player, MeasureCompare measure_compare = {}, MeasureLocal measure_local = {},
+        KonaLocal::Executor* executor = nullptr)
 {
     const int playerno = player->my_num();
     const int m = (int)rank_share.size();
@@ -638,7 +640,7 @@ inline KonaReducedDepthHybrid::Backend topk_mask_from_rank_hybrid(
     const auto backend = measure_compare([&] {
         return KonaReducedDepthHybrid::compare_values<K>(
                 values, idx, duplicated, false,
-                profile, policy, dcf, player);
+                profile, policy, dcf, player, executor);
     });
 
     mask.resize(m);
@@ -840,7 +842,8 @@ template<int K, class Observer, class MeasureCompare = DirectCompare, class Meas
 Output<K> execute_terminal(vector<SharePair<K>> candidates, const TerminalPlan& plan,
         int k, const string& profile, const Policy& policy,
         KonaDcfCompare::Compare64<K>& dcf, RealTwoPartyPlayer* player, Observer&& observe,
-        MeasureCompare measure_compare = {}, MeasureLocal measure_local = {})
+        MeasureCompare measure_compare = {}, MeasureLocal measure_local = {},
+        KonaLocal::Executor* executor = nullptr)
 {
     if (candidates.size() != plan.input_count) throw runtime_error("terminal input size mismatch");
     Output<K> out;
@@ -874,7 +877,7 @@ Output<K> execute_terminal(vector<SharePair<K>> candidates, const TerminalPlan& 
         if (!plan.matrix_idx.empty()) observe("matrix_rank", plan.reverse_used ? 1 : 0,
                 plan.matrix_comparators, [&]() {
             return secure_matrix_rank_hybrid<K>(candidates, plan.matrix_idx,
-                    plan.initial_rank, out.rank, profile, policy, dcf, player, measure_compare, measure_local);
+                    plan.initial_rank, out.rank, profile, policy, dcf, player, measure_compare, measure_local, executor);
         });
         else
         {
@@ -887,7 +890,7 @@ Output<K> execute_terminal(vector<SharePair<K>> candidates, const TerminalPlan& 
         }
         if (!out.rank.empty()) observe("rank_mask", plan.reverse_used ? 2 : 1,
                 out.rank.size(), [&]() {
-            return topk_mask_from_rank_hybrid<K>(out.rank, k, out.mask, profile, policy, dcf, player, measure_compare, measure_local);
+            return topk_mask_from_rank_hybrid<K>(out.rank, k, out.mask, profile, policy, dcf, player, measure_compare, measure_local, executor);
         });
     }
     out.candidates = std::move(candidates);
